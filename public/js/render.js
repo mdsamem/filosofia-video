@@ -1,0 +1,193 @@
+// Dibujo de cada fotograma (vista previa y exportación usan exactamente lo mismo).
+// Fondos animados por "ánimo", palabra clave grande, subtítulo en recuadro,
+// tarjeta de título, cierre con el canal y aviso permanente de voz con IA.
+import { OUTRO_SEC, TITLE_SEC, sceneAt, subtitleAt } from "./timeline.js";
+
+export const PALETTES = {
+  calma: { a: "#0f2027", b: "#2c5364", accent: "#9be7ff" },
+  misterio: { a: "#0b0b1a", b: "#2a1b3d", accent: "#c3b1ff" },
+  tension: { a: "#1a0505", b: "#4a0e0e", accent: "#ff9a76" },
+  melancolia: { a: "#16191f", b: "#3a4352", accent: "#b0bec5" },
+  esperanza: { a: "#0d2b1d", b: "#2e6b4a", accent: "#d4edb0" },
+  revelacion: { a: "#231500", b: "#6b4a00", accent: "#ffe08a" },
+};
+
+export const FONTS = { title: "'Playfair Display', Georgia, serif", body: "'Inter', system-ui, sans-serif" };
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (c1, c2, k) => {
+  const a = hex(c1), b = hex(c2);
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(",")})`;
+};
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const rand = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+function wrap(ctx, text, maxWidth) {
+  const words = String(text).split(" ");
+  const lines = [];
+  let line = "";
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+const vignettes = new WeakMap();
+function vignette(ctx, W, H) {
+  let v = vignettes.get(ctx);
+  if (!v || v.width !== W) {
+    v = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const c = v.getContext("2d");
+    const g = c.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.95);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(0,0,0,0.6)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    vignettes.set(ctx, v);
+  }
+  return v;
+}
+
+function background(ctx, W, H, mood, seed, t, alpha) {
+  const p = PALETTES[mood] ?? PALETTES.calma;
+  ctx.globalAlpha = alpha;
+  const ang = t * 0.05 + seed;
+  const dx = Math.cos(ang) * W * 0.6, dy = Math.sin(ang) * H * 0.6;
+  const g = ctx.createLinearGradient(W / 2 - dx, H / 2 - dy, W / 2 + dx, H / 2 + dy);
+  g.addColorStop(0, p.a);
+  g.addColorStop(1, p.b);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // Orbes de luz que flotan despacio.
+  const r = rand(seed * 9973 + 17);
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 6; i++) {
+    const bx = r() * W, by = r() * H, rad = (0.18 + r() * 0.3) * H, sp = 0.02 + r() * 0.05, ph = r() * 6.28;
+    const x = bx + Math.sin(t * sp * 6.28 + ph) * W * 0.08, y = by + Math.cos(t * sp * 5 + ph) * H * 0.08;
+    const og = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    og.addColorStop(0, mix(p.b, p.accent, 0.4).replace("rgb", "rgba").replace(")", `,${0.32 * alpha})`));
+    og.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = og;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+}
+
+/** Dibuja el instante t (segundos) de la línea de tiempo. */
+export function drawFrame(ctx, W, H, tl, t) {
+  const s = H / 720; // escala respecto a 720p
+  ctx.clearRect(0, 0, W, H);
+  const i = Math.max(0, sceneAt(tl, Math.min(t, tl.outroStart - 0.001)));
+  const scene = tl.scenes[i];
+  const inOutro = t >= tl.outroStart;
+  const mood = scene?.mood ?? "calma";
+
+  background(ctx, W, H, mood, i + 1, t, 1);
+  // Fundido con la escena anterior (0.8 s).
+  const prev = tl.scenes[i - 1];
+  if (prev && t - scene.start < 0.8) background(ctx, W, H, prev.mood, i, t, 1 - ease((t - scene.start) / 0.8));
+  ctx.drawImage(vignette(ctx, W, H), 0, 0);
+
+  const p = PALETTES[mood] ?? PALETTES.calma;
+  if (!inOutro && scene) {
+    // Palabra clave: aparece con fundido y un leve ascenso.
+    const k = ease((t - scene.start - 0.15) / 0.7);
+    const out = ease((scene.end - t) / 0.4);
+    const titleCard = t < TITLE_SEC;
+    if (scene.onScreenText && !titleCard) {
+      ctx.globalAlpha = k * out;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `600 ${Math.round(64 * s)}px ${FONTS.title}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 24 * s;
+      const lines = wrap(ctx, scene.onScreenText, W * 0.78);
+      const lh = 76 * s;
+      const y0 = H * 0.42 - ((lines.length - 1) * lh) / 2 + (1 - k) * 18 * s;
+      lines.forEach((l, j) => ctx.fillText(l, W / 2, y0 + j * lh));
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(W / 2 - 36 * s * k, y0 + (lines.length - 1) * lh + 52 * s, 72 * s * k, 3 * s);
+      ctx.globalAlpha = 1;
+    }
+    if (titleCard) drawTitle(ctx, W, H, s, tl.title, t, p);
+  }
+
+  // Subtítulo en recuadro.
+  const si = subtitleAt(tl, t);
+  if (si >= 0 && !inOutro) {
+    const sub = tl.subtitles[si];
+    ctx.font = `600 ${Math.round(30 * s)}px ${FONTS.body}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const lines = wrap(ctx, sub.text, W * 0.7);
+    const lh = 40 * s, padX = 22 * s, padY = 12 * s;
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2;
+    const h = lines.length * lh + padY * 2;
+    const x = (W - w) / 2, y = H * 0.86 - h / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.62)";
+    roundRect(ctx, x, y, w, h, 10 * s);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    lines.forEach((l, j) => ctx.fillText(l, W / 2, y + padY + lh / 2 + j * lh));
+  }
+
+  if (inOutro) drawOutro(ctx, W, H, s, tl.channel, t - tl.outroStart, p);
+
+  // Aviso obligatorio: voz generada con IA.
+  ctx.font = `600 ${Math.round(15 * s)}px ${FONTS.body}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillText("Voz IA", 18 * s, 16 * s);
+}
+
+function drawTitle(ctx, W, H, s, title, t, p) {
+  const a = ease(t / 0.8) * ease((TITLE_SEC - t) / 0.6);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${Math.round(58 * s)}px ${FONTS.title}`;
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 30 * s;
+  const lines = wrap(ctx, title, W * 0.8);
+  const lh = 70 * s;
+  const y0 = H * 0.42 - ((lines.length - 1) * lh) / 2;
+  lines.forEach((l, j) => ctx.fillText(l, W / 2, y0 + j * lh));
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = p.accent;
+  ctx.fillRect(W / 2 - 50 * s, y0 + (lines.length - 1) * lh + 56 * s, 100 * s, 3 * s);
+  ctx.globalAlpha = 1;
+}
+
+function drawOutro(ctx, W, H, s, channel, dt, p) {
+  const a = ease(dt / 0.8) * ease((OUTRO_SEC - dt) / 0.8);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = "rgba(0,0,0,0.55)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `600 ${Math.round(72 * s)}px ${FONTS.title}`;
+  ctx.fillText(channel || "Filosofía", W / 2, H * 0.45);
+  ctx.fillStyle = p.accent;
+  ctx.font = `500 ${Math.round(20 * s)}px ${FONTS.body}`;
+  ctx.fillText("Narración con voz generada por inteligencia artificial", W / 2, H * 0.58);
+  ctx.globalAlpha = 1;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}

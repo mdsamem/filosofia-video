@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><canvas id="c" width="640" height="360"></canvas>
+<script type="module">
+import { buildTimeline } from "../../public/js/timeline.js";
+import { exportMp4, supportsExport } from "../../public/js/export.js";
+import { drawFrame } from "../../public/js/render.js";
+window.run = async () => {
+  const support = await supportsExport();
+  const scenes = [
+    { narration: "¿Qué deseamos cuando deseamos escapar? Esta es la pregunta que abre nuestro recorrido.", onScreenText: "Líneas de fuga", mood: "misterio", duration: 6 },
+    { narration: "Para Deleuze, el deseo no es carencia, sino producción, una fuerza que construye conexiones.", onScreenText: "Deseo productivo", mood: "revelacion", duration: 7 },
+    { narration: "Pero toda fuga puede convertirse en un agujero negro.", onScreenText: "Agujero negro", mood: "tension", duration: 4 },
+  ];
+  const tl = buildTimeline({ title: "Deleuze y las líneas de fuga", channel: "Filosofía Líquida", scenes });
+  const ctx = document.getElementById("c").getContext("2d");
+  drawFrame(ctx, 640, 360, tl, 8);
+  const preview = document.getElementById("c").toDataURL("image/png");
+  const off = new OfflineAudioContext(2, Math.ceil(tl.total * 48000), 48000);
+  const osc = off.createOscillator(); osc.frequency.value = 220; const g = off.createGain(); g.gain.value = 0.2; osc.connect(g).connect(off.destination); osc.start();
+  const audio = await off.startRendering();
+  const t0 = performance.now();
+  const blob = await exportMp4({ tl, audio, width: 1280, height: 720 });
+  const ms = performance.now() - t0;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { support, total: tl.total, ms, b64: btoa(bin), preview };
+};
+</script>

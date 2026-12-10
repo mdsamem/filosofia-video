@@ -1,0 +1,10 @@
+{
+  "name": "filosofia-en-video",
+  "private": true,
+  "type": "module",
+  "description": "Videos de filosofía narrados con IA (guion con Claude, voz con OpenAI/ElevenLabs), exportados a MP4 en el navegador.",
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "engines": { "node": ">=22" }
+}

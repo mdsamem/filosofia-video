@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Filosofía en Video</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">φ</span> Filosofía en Video</div>
+    <div class="top-actions">
+      <button id="btn-new" class="btn ghost" type="button">+ Nuevo video</button>
+      <button id="btn-logout" class="btn ghost" type="button" hidden>Salir</button>
+    </div>
+  </header>
+
+  <!-- Acceso -->
+  <section id="view-login" class="center-card" hidden>
+    <div class="card narrow">
+      <h1>Entrar</h1>
+      <p class="muted">Escribe la contraseña de la app (la variable <code>APP_PASSWORD</code> que configuraste en Netlify).</p>
+      <form id="form-login" class="stack">
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="Contraseña" required />
+        <button class="btn primary" type="submit">Entrar</button>
+        <p id="login-error" class="error" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <main id="view-app" class="layout" hidden>
+    <aside class="sidebar">
+      <h2>Mis videos</h2>
+      <ul id="project-list" class="project-list"></ul>
+    </aside>
+
+    <section class="content">
+      <div id="config-warning" class="alert warn" hidden></div>
+
+      <!-- 1. Argumento -->
+      <div class="card">
+        <h2><span class="step">1</span> Argumento filosófico</h2>
+        <label class="field">
+          <span>¿De qué trata el video? Escribe la idea, tesis o argumento (puedes pegar notas largas).</span>
+          <textarea id="in-argument" rows="6" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
+        </label>
+        <div class="grid3">
+          <label class="field"><span>Duración</span>
+            <select id="in-minutes">
+              <option value="3">3 minutos</option>
+              <option value="5">5 minutos</option>
+              <option value="8">8 minutos</option>
+              <option value="10" selected>10 minutos</option>
+              <option value="12">12 minutos</option>
+            </select>
+          </label>
+          <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
+          <label class="field"><span>Voz del narrador</span><select id="in-voice"></select></label>
+        </div>
+        <details class="advanced">
+          <summary>Estilo de la voz y música</summary>
+          <label class="field"><span>Instrucciones de estilo para la voz (solo OpenAI)</span><textarea id="in-instructions" rows="3"></textarea></label>
+          <label class="field"><span>Música de fondo (opcional, MP3 o WAV propio; se repite a volumen bajo)</span><input id="in-music" type="file" accept="audio/*" /></label>
+          <p id="music-name" class="muted small"></p>
+        </details>
+        <div class="row">
+          <button id="btn-script" class="btn primary" type="button">Generar guion con Claude</button>
+          <span id="script-status" class="muted small"></span>
+        </div>
+      </div>
+
+      <!-- 2. Guion -->
+      <div class="card" id="card-script" hidden>
+        <h2><span class="step">2</span> Guion <span id="script-meta" class="muted small"></span></h2>
+        <label class="field"><span>Título del video</span><input id="in-title" maxlength="100" /></label>
+        <div id="sections"></div>
+      </div>
+
+      <!-- 3. Voz -->
+      <div class="card" id="card-voice" hidden>
+        <h2><span class="step">3</span> Voz</h2>
+        <p class="muted small">Se genera la narración de cada escena. Si cambias el texto de una escena, su voz se vuelve a generar.</p>
+        <div class="row">
+          <button id="btn-voice" class="btn primary" type="button">Generar voz</button>
+          <span id="voice-status" class="muted small"></span>
+        </div>
+        <div class="progress"><div id="voice-bar"></div></div>
+      </div>
+
+      <!-- 4. Vista previa y exportación -->
+      <div class="card" id="card-preview" hidden>
+        <h2><span class="step">4</span> Vista previa y exportación</h2>
+        <div class="player">
+          <canvas id="preview" width="1280" height="720"></canvas>
+          <div class="controls">
+            <button id="btn-play" class="btn" type="button">▶</button>
+            <input id="seek" type="range" min="0" max="1000" value="0" />
+            <span id="time" class="muted small">0:00 / 0:00</span>
+          </div>
+        </div>
+        <div class="row">
+          <button id="btn-export" class="btn primary" type="button">Exportar MP4 (1280×720)</button>
+          <button id="btn-cancel" class="btn ghost" type="button" hidden>Cancelar</button>
+          <span id="export-status" class="muted small"></span>
+        </div>
+        <div class="progress"><div id="export-bar"></div></div>
+        <p id="download" class="row"></p>
+        <p class="muted small">La exportación se hace en tu computadora (Chrome o Edge), más rápido que tiempo real. El video lleva el aviso “Voz IA”, que exigen los términos de uso del servicio de voz.</p>
+      </div>
+    </section>
+  </main>
+
+  <template id="tpl-scene">
+    <div class="scene">
+      <div class="scene-head">
+        <span class="scene-num"></span>
+        <input class="scene-key" maxlength="60" placeholder="Texto en pantalla" />
+        <select class="scene-mood">
+          <option value="calma">Calma</option>
+          <option value="misterio">Misterio</option>
+          <option value="tension">Tensión</option>
+          <option value="melancolia">Melancolía</option>
+          <option value="esperanza">Esperanza</option>
+          <option value="revelacion">Revelación</option>
+        </select>
+        <span class="scene-audio muted small"></span>
+        <button class="btn tiny scene-play" type="button" title="Escuchar" hidden>▶</button>
+        <button class="btn tiny scene-redo" type="button" title="Regenerar voz" hidden>↻</button>
+        <button class="btn tiny scene-del" type="button" title="Eliminar escena">✕</button>
+      </div>
+      <textarea class="scene-text" rows="2"></textarea>
+    </div>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

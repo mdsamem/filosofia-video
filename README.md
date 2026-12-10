@@ -1,0 +1,43 @@
+# Filosofía en Video
+
+Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
+
+1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
+2. **Voz de anciano narrador.** Se genera con OpenAI (`gpt-4o-mini-tts` con instrucciones de estilo) o con ElevenLabs.
+3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
+4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
+
+Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
+
+## Despliegue en Netlify
+
+1. *Add new project → Import an existing project → GitHub* y elige este repositorio. No hace falta configurar nada del build: lo toma de `netlify.toml`.
+2. En *Project configuration → Environment variables* añade estas variables (ver `.env.example`):
+   - `APP_PASSWORD`: **obligatoria**. La eliges tú; sin ella la app no funciona.
+   - `ANTHROPIC_API_KEY`: para el guion.
+   - `OPENAI_API_KEY`: para la voz. Debe ser una clave de API real, que empieza con `sk-`.
+3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
+
+## Aviso sobre la voz de OpenAI
+
+OpenAI anunció que `gpt-4o-mini-tts`, `tts-1` y `tts-1-hd` **dejarán de funcionar el 6 de enero de 2027**. Para seguir usando la app después de esa fecha:
+
+1. Crea una cuenta en ElevenLabs.
+2. En su biblioteca de voces elige una voz de anciano y copia su *Voice ID*.
+3. Configura `ELEVENLABS_API_KEY` y `ELEVENLABS_VOICE_ID`, y borra `OPENAI_API_KEY` (o define `TTS_PROVIDER=elevenlabs`).
+
+No hay que cambiar código.
+
+Las políticas de OpenAI exigen avisar que la voz es generada por IA. Por eso el video lleva una marca "Voz IA" y el cierre lo indica.
+
+## Pruebas
+
+```bash
+npm test   # escritor MP4 (con ffmpeg), línea de tiempo y funciones del servidor
+```
+
+`tests/browser/` contiene una prueba completa en Chrome con el servidor simulado: entrar, generar el guion, generar la voz, ver la vista previa, exportar y comprobar que el proyecto se conserva al recargar.
+
+## Requisitos para exportar
+
+Chrome o Edge actualizados en una computadora (WebCodecs). Un video de 10 minutos tarda unos 2 a 3 minutos en exportarse.

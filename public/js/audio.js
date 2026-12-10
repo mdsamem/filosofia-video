@@ -1,0 +1,68 @@
+// Audio: decodificar la voz de cada escena y mezclar todo (voz + música opcional)
+// en un único AudioBuffer de 48 kHz estéreo. Lo usan la vista previa y la exportación.
+export const SAMPLE_RATE = 48000;
+
+let ctx;
+const audioCtx = () => (ctx ??= new AudioContext({ sampleRate: SAMPLE_RATE }));
+
+export async function decode(blobOrBuffer) {
+  const buf = blobOrBuffer instanceof Blob ? await blobOrBuffer.arrayBuffer() : blobOrBuffer.slice(0);
+  return audioCtx().decodeAudioData(buf);
+}
+
+/**
+ * @param {ReturnType<import("./timeline.js").buildTimeline>} tl
+ * @param {AudioBuffer[]} voices  una por escena, en orden
+ * @param {AudioBuffer | null} music  pista de fondo opcional (se repite)
+ */
+export async function mix(tl, voices, music, musicVolume = 0.12) {
+  const length = Math.ceil(tl.total * SAMPLE_RATE);
+  const off = new OfflineAudioContext(2, length, SAMPLE_RATE);
+  const comp = off.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.ratio.value = 3;
+  comp.connect(off.destination);
+  tl.scenes.forEach((s, i) => {
+    if (!voices[i]) return;
+    const src = off.createBufferSource();
+    src.buffer = voices[i];
+    src.connect(comp);
+    src.start(s.audioStart);
+  });
+  if (music) {
+    const src = off.createBufferSource();
+    src.buffer = music;
+    src.loop = true;
+    const g = off.createGain();
+    g.gain.setValueAtTime(0, 0);
+    g.gain.linearRampToValueAtTime(musicVolume, 1.5);
+    g.gain.setValueAtTime(musicVolume, Math.max(1.5, tl.total - 3));
+    g.gain.linearRampToValueAtTime(0, tl.total);
+    src.connect(g).connect(comp);
+    src.start(0);
+  }
+  return off.startRendering();
+}
+
+/** Reproductor de la mezcla para la vista previa. */
+export function createPlayer(buffer) {
+  let src = null, startedAt = 0, offset = 0;
+  return {
+    get playing() { return !!src; },
+    time() { return src ? audioCtx().currentTime - startedAt : offset; },
+    async play(from = offset) {
+      await audioCtx().resume();
+      this.stop();
+      src = audioCtx().createBufferSource();
+      src.buffer = buffer;
+      src.connect(audioCtx().destination);
+      offset = Math.max(0, Math.min(from, buffer.duration));
+      startedAt = audioCtx().currentTime - offset;
+      src.start(0, offset);
+      src.onended = () => { if (src) { offset = buffer.duration; src = null; } };
+    },
+    pause() { if (src) { offset = this.time(); this.stop(); } },
+    stop() { if (src) { const s = src; src = null; s.onended = null; try { s.stop(); } catch {} } },
+    seek(t) { const was = !!src; offset = t; if (was) this.play(t); },
+  };
+}
