@@ -77,7 +77,13 @@ test("voz: OpenAI con instrucciones de anciano; ElevenLabs como alternativa", as
     await synthesize({ text: "Hola" }, async (url, init) => { sent = { url, init }; return new Response(new Uint8Array([9])); });
     assert.equal(sent.url, "https://api.elevenlabs.io/v1/text-to-speech/v%201?output_format=mp3_44100_128");
     assert.equal(sent.init.headers["xi-api-key"], "el");
-    assert.equal(JSON.parse(sent.init.body).model_id, "eleven_multilingual_v2");
+    const body = JSON.parse(sent.init.body);
+    assert.equal(body.model_id, "eleven_multilingual_v2");
+    assert.equal(body.language_code, "es");
+    assert.equal(body.voice_settings.speed, 0.9);
+  });
+  await withEnv({ OPENAI_API_KEY: "sk-o", ELEVENLABS_API_KEY: "el", ELEVENLABS_VOICE_ID: "v1", TTS_PROVIDER: undefined }, async () => {
+    assert.equal(ttsProvider(), "elevenlabs", "ElevenLabs tiene prioridad si está configurado");
   });
   await withEnv({ OPENAI_API_KEY: undefined, ELEVENLABS_API_KEY: undefined, TTS_PROVIDER: undefined }, async () => {
     assert.equal(ttsProvider(), null);

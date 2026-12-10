@@ -14,8 +14,9 @@ export const ELDER_INSTRUCTIONS =
 export function ttsProvider() {
   const forced = env("TTS_PROVIDER");
   if (forced === "openai" || forced === "elevenlabs") return forced;
-  if (env("OPENAI_API_KEY")) return "openai";
+  // ElevenLabs tiene prioridad: las voces de OpenAI se retiran el 6 de enero de 2027.
   if (env("ELEVENLABS_API_KEY") && env("ELEVENLABS_VOICE_ID")) return "elevenlabs";
+  if (env("OPENAI_API_KEY")) return "openai";
   return null;
 }
 
@@ -44,7 +45,13 @@ export async function synthesize({ text, voice, instructions }, fetchImpl = fetc
       res = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(env("ELEVENLABS_VOICE_ID"))}?output_format=mp3_44100_128`, {
         method: "POST",
         headers: { "xi-api-key": env("ELEVENLABS_API_KEY"), "content-type": "application/json", accept: "audio/mpeg" },
-        body: JSON.stringify({ text: input, model_id: env("ELEVENLABS_MODEL") ?? "eleven_multilingual_v2" }),
+        body: JSON.stringify({
+          text: input,
+          model_id: env("ELEVENLABS_MODEL") ?? "eleven_multilingual_v2",
+          language_code: "es",
+          // Narración pausada y estable, como documental de filosofía.
+          voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true, speed: Number(env("ELEVENLABS_SPEED") ?? 0.9) },
+        }),
         signal: AbortSignal.timeout(55_000),
       });
     }

@@ -3,7 +3,7 @@
 Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
 
 1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
-2. **Voz de anciano narrador.** Se genera con OpenAI (`gpt-4o-mini-tts` con instrucciones de estilo) o con ElevenLabs.
+2. **Voz de anciano narrador.** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
 3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
 4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
 
@@ -24,7 +24,7 @@ OpenAI anunció que `gpt-4o-mini-tts`, `tts-1` y `tts-1-hd` **dejarán de funcio
 
 1. Crea una cuenta en ElevenLabs.
 2. En su biblioteca de voces elige una voz de anciano y copia su *Voice ID*.
-3. Configura `ELEVENLABS_API_KEY` y `ELEVENLABS_VOICE_ID`, y borra `OPENAI_API_KEY` (o define `TTS_PROVIDER=elevenlabs`).
+3. Configura `ELEVENLABS_API_KEY` y `ELEVENLABS_VOICE_ID`. Si ambas existen, ElevenLabs tiene prioridad sobre OpenAI. `ELEVENLABS_SPEED` (0.7–1.2, por omisión 0.9) ajusta el ritmo.
 
 No hay que cambiar código.
 
