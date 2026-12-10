@@ -83,3 +83,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .controls { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .controls input[type="range"] { flex: 1; padding: 0; accent-color: var(--accent); }
 a.download { color: var(--accent); font-weight: 600; }
+
+.pdf-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 4px; }
+.pdf-box label.btn { white-space: nowrap; }
+.voice-help { margin: 0 0 4px; padding-left: 18px; display: grid; gap: 2px; }
+.scene-upload { display: inline-grid; place-items: center; }
+.scene-rec.recording { background: var(--risk); color: #1a0f0f; border-color: var(--risk); }

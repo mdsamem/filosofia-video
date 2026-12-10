@@ -47,6 +47,12 @@
           <span>¿De qué trata el video? Escribe la idea, tesis o argumento (puedes pegar notas largas).</span>
           <textarea id="in-argument" rows="6" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
         </label>
+        <div class="pdf-box">
+          <label class="btn" for="in-pdf">📄 Subir PDF</label>
+          <input id="in-pdf" type="file" accept="application/pdf,.pdf" multiple hidden />
+          <span class="muted small">Sube tus apuntes, hojas o capítulos (uno o varios). Claude los lee y escribe aquí el argumento. Si ya escribiste algo arriba, lo usa como enfoque y agrega el resultado debajo.</span>
+        </div>
+        <p id="pdf-status" class="muted small"></p>
         <div class="grid3">
           <label class="field"><span>Duración</span>
             <select id="in-minutes">
@@ -58,11 +64,11 @@
             </select>
           </label>
           <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
-          <label class="field"><span>Voz del narrador</span><select id="in-voice"></select></label>
+          <label class="field" id="field-voice"><span>Voz IA del narrador</span><select id="in-voice"></select></label>
         </div>
         <details class="advanced">
-          <summary>Estilo de la voz y música</summary>
-          <label class="field"><span>Instrucciones de estilo para la voz (solo OpenAI)</span><textarea id="in-instructions" rows="3"></textarea></label>
+          <summary>Música de fondo</summary>
+          <label class="field" id="field-instructions"><span>Instrucciones de estilo para la voz (solo OpenAI)</span><textarea id="in-instructions" rows="3"></textarea></label>
           <label class="field"><span>Música de fondo (opcional, MP3 o WAV propio; se repite a volumen bajo)</span><input id="in-music" type="file" accept="audio/*" /></label>
           <p id="music-name" class="muted small"></p>
         </details>
@@ -82,9 +88,15 @@
       <!-- 3. Voz -->
       <div class="card" id="card-voice" hidden>
         <h2><span class="step">3</span> Voz</h2>
-        <p class="muted small">Se genera la narración de cada escena. Si cambias el texto de una escena, su voz se vuelve a generar.</p>
+        <p class="muted small">Cada escena necesita su audio. Puedes mezclar las tres formas:</p>
+        <ul class="voice-help muted small">
+          <li><b>🎙 Grabar</b>: lee tú la escena con el micrófono (clic para empezar, clic para terminar).</li>
+          <li><b>📁 Subir</b>: un audio tuyo para esa escena (por ejemplo la voz de anciano exportada de CapCut).</li>
+          <li><b>Solo texto</b>: sin voz; el texto aparece como subtítulos con música de fondo, al ritmo de lectura.</li>
+        </ul>
         <div class="row">
-          <button id="btn-voice" class="btn primary" type="button">Generar voz</button>
+          <button id="btn-silent" class="btn primary" type="button">Completar con solo texto</button>
+          <button id="btn-voice" class="btn" type="button" hidden>Generar voz IA</button>
           <span id="voice-status" class="muted small"></span>
         </div>
         <div class="progress"><div id="voice-bar"></div></div>
@@ -108,7 +120,7 @@
         </div>
         <div class="progress"><div id="export-bar"></div></div>
         <p id="download" class="row"></p>
-        <p class="muted small">La exportación se hace en tu computadora (Chrome o Edge), más rápido que tiempo real. El video lleva el aviso “Voz IA”, que exigen los términos de uso del servicio de voz.</p>
+        <p class="muted small">La exportación se hace en tu computadora (Chrome o Edge), más rápido que tiempo real. Si alguna escena usa voz generada por IA, el video lleva el aviso “Voz IA”.</p>
       </div>
     </section>
   </main>
@@ -128,7 +140,9 @@
         </select>
         <span class="scene-audio muted small"></span>
         <button class="btn tiny scene-play" type="button" title="Escuchar" hidden>▶</button>
-        <button class="btn tiny scene-redo" type="button" title="Regenerar voz" hidden>↻</button>
+        <button class="btn tiny scene-rec" type="button" title="Grabar mi voz para esta escena">🎙</button>
+        <label class="btn tiny scene-upload" title="Subir audio para esta escena">📁<input class="scene-file" type="file" accept="audio/*" hidden /></label>
+        <button class="btn tiny scene-redo" type="button" title="Regenerar voz IA" hidden>↻</button>
         <button class="btn tiny scene-del" type="button" title="Eliminar escena">✕</button>
       </div>
       <textarea class="scene-text" rows="2"></textarea>

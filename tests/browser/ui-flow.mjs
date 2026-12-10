@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { readFileSync, writeFileSync } from "node:fs";
-const mp3 = readFileSync("process.env.VOICE_MP3 ?? "tests/browser/voice.mp3"");
+const mp3 = readFileSync(process.env.VOICE_MP3 ?? "tests/browser/voice.mp3");
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
 const page = await ctx.newPage();

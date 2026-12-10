@@ -3,7 +3,7 @@
 Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
 
 1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
-2. **Voz de anciano narrador.** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
+2. **Voz (sin clave extra).** Solo con Claude: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional — voz IA:** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
 3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
 4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
 
@@ -17,6 +17,10 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
    - `ANTHROPIC_API_KEY`: para el guion.
    - `OPENAI_API_KEY`: para la voz. Debe ser una clave de API real, que empieza con `sk-`.
 3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
+
+## Subir PDF
+
+En el paso 1, **📄 Subir PDF** acepta uno o varios PDF (apuntes, hojas de clase, capítulos). El navegador extrae el texto con pdf.js; si el PDF es escaneado (sin texto, hasta 4 MB) se manda tal cual y Claude lo lee como documento. Claude escribe el argumento usando **solo** lo que dice el material y avisa qué partes estaban incompletas. Lo que ya hubieras escrito se usa como enfoque.
 
 ## Aviso sobre la voz de OpenAI
 

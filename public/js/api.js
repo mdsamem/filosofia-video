@@ -27,3 +27,4 @@ export const getConfig = () => call("/api/config", null, { method: "GET" });
 export const makeOutline = (argument, minutes, channel) => call("/api/outline", { argument, minutes, channel });
 export const makeSection = (argument, outline, index, minutes) => call("/api/section", { argument, outline, index, minutes });
 export const makeVoice = (text, voice, instructions) => call("/api/tts", { text, voice, instructions }, { asBlob: true });
+export const readPdf = (payload) => call("/api/pdf", payload);

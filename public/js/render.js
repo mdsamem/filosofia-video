@@ -139,7 +139,8 @@ export function drawFrame(ctx, W, H, tl, t) {
 
   if (inOutro) drawOutro(ctx, W, H, s, tl.channel, t - tl.outroStart, p);
 
-  // Aviso obligatorio: voz generada con IA.
+  // Aviso obligatorio solo si hay voz generada con IA.
+  if (tl.aiVoice === false) return;
   ctx.font = `600 ${Math.round(15 * s)}px ${FONTS.body}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";

@@ -1,6 +1,7 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
-import { getConfig, getPassword, makeOutline, makeSection, makeVoice, setPassword } from "./api.js";
-import { createPlayer, decode, mix } from "./audio.js";
+import { getConfig, getPassword, makeOutline, makeSection, makeVoice, readPdf, setPassword } from "./api.js";
+import { createPlayer, decode, mix, silentWav } from "./audio.js";
+import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteProject, getProject, listProjects, saveProject } from "./store.js";
@@ -24,6 +25,12 @@ let busy = false;
 const uid = () => (crypto.randomUUID?.() ?? String(Date.now() + Math.random()));
 const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
 const allScenes = () => (project?.sections ?? []).flatMap((s) => s.scenes);
+/** Origen del audio de una escena. Proyectos viejos sin "kind" tenían voz IA. */
+const kindOf = (sc) => (sc.audio ? sc.audioKind ?? "ai" : null);
+const KIND_LABEL = { ai: "voz IA", mic: "tu voz", file: "audio", silent: "solo texto" };
+/** Escena sin voz: dura lo que tarda en leerse el subtítulo. */
+const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
+let recorder = null;
 
 function newProject() {
   return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "" };
@@ -42,7 +49,6 @@ async function boot() {
   $("btn-logout").hidden = false;
   const warn = [];
   if (!config.script) warn.push("Falta ANTHROPIC_API_KEY en Netlify: no se puede generar el guion.");
-  if (!config.tts) warn.push("Falta configurar la voz: OPENAI_API_KEY (o ELEVENLABS_API_KEY y ELEVENLABS_VOICE_ID) en Netlify.");
   if (config.ttsDeprecation) warn.push(config.ttsDeprecation);
   const support = await supportsExport();
   if (!support.ok) warn.push(support.reason);
@@ -72,6 +78,8 @@ $("btn-logout").addEventListener("click", () => {
 });
 
 function fillVoices() {
+  // Sin proveedor de voz (solo Claude) se ocultan las opciones de voz IA.
+  $("field-voice").hidden = $("field-instructions").hidden = $("btn-voice").hidden = !config?.tts;
   const voices = config?.tts === "openai" ? config.voices : config?.tts === "elevenlabs" ? ["elevenlabs"] : [];
   $("in-voice").innerHTML = voices.length
     ? voices.map((v) => `<option value="${v}">${v === "elevenlabs" ? "Voz configurada en ElevenLabs" : esc(VOICE_LABEL[v] ?? v)}</option>`).join("")
@@ -156,6 +164,40 @@ $("in-music").addEventListener("change", () => {
   persist();
 });
 
+// ── PDF → argumento ────────────────────────────────────────────────
+$("in-pdf").addEventListener("change", async () => {
+  const files = [...($("in-pdf").files ?? [])];
+  $("in-pdf").value = "";
+  if (!files.length || busy || !project) return;
+  if (files.some((f) => !/\.pdf$/i.test(f.name) && f.type !== "application/pdf")) return alertStatus("pdf-status", "Solo se aceptan archivos PDF.");
+  if (files.some((f) => f.size > MAX_PDF_BYTES)) return alertStatus("pdf-status", "Cada PDF puede pesar hasta 40 MB.");
+  await withBusy(async () => {
+    try {
+      const texts = [], pdfs = [];
+      for (const f of files) {
+        setStatus("pdf-status", `Leyendo “${f.name}”…`);
+        const text = await extractText(f, (i, n) => setStatus("pdf-status", `Leyendo “${f.name}”… página ${i} de ${n}`));
+        if (text) texts.push({ name: f.name, text });
+        else if (f.size <= MAX_SCANNED_BYTES) pdfs.push({ name: f.name, data: await toBase64(f) });
+        else throw new Error(`“${f.name}” parece escaneado (sin texto) y pesa más de 4 MB. Súbelo por partes.`);
+      }
+      setStatus("pdf-status", `Claude está leyendo ${files.length === 1 ? "el PDF" : `${files.length} PDF`}…`);
+      const focus = $("in-argument").value.trim();
+      const r = await readPdf({ texts, pdfs, focus });
+      const combined = focus ? `${focus}\n\n— Del PDF (${r.files.join(", ")}) —\n${r.argument}` : r.argument;
+      $("in-argument").value = combined.slice(0, 8000);
+      project.argument = $("in-argument").value;
+      if (r.title && !project.title) project.title = r.title;
+      await saveProject(project);
+      await refreshList();
+      const cut = combined.length > 8000 ? " Se recortó al límite de 8000 caracteres." : "";
+      setStatus("pdf-status", `Listo: argumento escrito a partir de ${r.files.join(", ")}. Revísalo y luego genera el guion.${cut}${r.gaps ? ` Nota de Claude: ${r.gaps}` : ""}`);
+    } catch (e) {
+      alertStatus("pdf-status", e.message);
+    }
+  });
+});
+
 // ── Guion ──────────────────────────────────────────────────────────
 $("btn-script").addEventListener("click", async () => {
   if (busy || !project) return;
@@ -231,9 +273,11 @@ function sceneEl(sc, n, si, ci) {
   text.value = sc.narration;
   text.rows = Math.min(6, Math.max(2, Math.ceil(sc.narration.length / 90)));
   const audioInfo = node.querySelector(".scene-audio"), play = node.querySelector(".scene-play"), redo = node.querySelector(".scene-redo");
+  const rec = node.querySelector(".scene-rec"), file = node.querySelector(".scene-file");
   const refresh = () => {
-    audioInfo.textContent = sc.audio ? `${sc.duration.toFixed(1)} s` : "sin voz";
-    play.hidden = redo.hidden = !sc.audio;
+    audioInfo.textContent = sc.audio ? `${KIND_LABEL[kindOf(sc)]} · ${sc.duration.toFixed(1)} s` : "sin audio";
+    play.hidden = !sc.audio || kindOf(sc) === "silent";
+    redo.hidden = !config?.tts;
     node.classList.toggle("stale", !sc.audio && allScenes().some((x) => x.audio));
   };
   refresh();
@@ -241,7 +285,9 @@ function sceneEl(sc, n, si, ci) {
   mood.addEventListener("change", () => { sc.mood = mood.value; invalidatePreview(); persist(); });
   text.addEventListener("input", () => {
     sc.narration = text.value;
-    if (sc.audio) { sc.audio = null; sc.duration = 0; refresh(); }
+    // La voz IA se vuelve a generar; la de "solo texto" se ajusta al nuevo largo; tu grabación o audio se conservan.
+    if (kindOf(sc) === "ai") { sc.audio = null; sc.duration = 0; refresh(); }
+    else if (kindOf(sc) === "silent") { setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration)); refresh(); }
     invalidatePreview();
     updateMeta();
     persist();
@@ -249,6 +295,51 @@ function sceneEl(sc, n, si, ci) {
   play.addEventListener("click", async () => {
     const a = new Audio(URL.createObjectURL(sc.audio));
     a.play();
+  });
+  rec.addEventListener("click", async () => {
+    if (recorder?.scene === sc) return recorder.stop();
+    if (recorder || busy) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const mr = new MediaRecorder(stream);
+      const chunks = [];
+      const t0 = Date.now();
+      const tick = setInterval(() => (rec.textContent = `■ ${Math.round((Date.now() - t0) / 1000)} s`), 250);
+      recorder = { scene: sc, stop: () => mr.stop() };
+      rec.classList.add("recording");
+      rec.title = "Terminar grabación";
+      mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      mr.onstop = async () => {
+        clearInterval(tick);
+        stream.getTracks().forEach((t) => t.stop());
+        recorder = null;
+        rec.classList.remove("recording");
+        rec.textContent = "🎙";
+        rec.title = "Grabar mi voz para esta escena";
+        try {
+          await useAudio(sc, new Blob(chunks, { type: mr.mimeType || "audio/webm" }), "mic");
+        } catch (e) {
+          alertStatus("voice-status", e.message);
+        }
+        refresh();
+      };
+      mr.start();
+    } catch (e) {
+      recorder = null;
+      alertStatus("voice-status", e?.name === "NotAllowedError" ? "El navegador no dio permiso al micrófono. Permítelo en el candado de la barra de direcciones." : "No se pudo usar el micrófono.");
+    }
+  });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    file.value = "";
+    if (!f) return;
+    if (f.size > 25 * 1024 * 1024) return alertStatus("voice-status", "El audio supera 25 MB.");
+    try {
+      await useAudio(sc, f, "file");
+    } catch (e) {
+      alertStatus("voice-status", e.message);
+    }
+    refresh();
   });
   redo.addEventListener("click", async () => {
     if (busy) return;
@@ -278,19 +369,46 @@ function updateMeta() {
   const voiced = sc.filter((s) => s.audio);
   const real = voiced.reduce((a, s) => a + s.duration, 0);
   $("script-meta").textContent = sc.length ? `· ${sc.length} escenas · ${w} palabras · ≈ ${fmtTime((w / WPM) * 60)}${voiced.length === sc.length && sc.length ? ` (voz real: ${fmtTime(real)})` : ""}` : "";
-  $("voice-status").textContent = sc.length ? `${voiced.length} de ${sc.length} escenas con voz.` : "";
+  $("voice-status").textContent = sc.length ? `${voiced.length} de ${sc.length} escenas con audio.` : "";
   $("voice-bar").style.width = sc.length ? `${(voiced.length / sc.length) * 100}%` : "0";
   $("card-preview").hidden = !(sc.length && voiced.length === sc.length);
 }
 
 // ── Voz ────────────────────────────────────────────────────────────
+function setAudio(sc, blob, kind, duration) {
+  sc.audio = blob;
+  sc.audioKind = kind;
+  sc.duration = duration;
+  invalidatePreview();
+  updateMeta();
+  persist();
+}
+/** Grabación o archivo propio: se decodifica para conocer su duración. */
+async function useAudio(sc, blob, kind) {
+  let buf;
+  try {
+    buf = await decode(blob);
+  } catch {
+    throw new Error("No se pudo leer ese audio. Usa MP3, WAV, M4A u OGG.");
+  }
+  if (buf.duration < 0.3) throw new Error("La grabación quedó vacía. Intenta de nuevo.");
+  setAudio(sc, blob, kind, buf.duration);
+  setStatus("voice-status", kind === "mic" ? "Grabación guardada." : "Audio guardado.");
+}
 async function voiceFor(sc) {
   const blob = await retry(() => makeVoice(sc.narration, project.voice, project.instructions));
   const buf = await decode(blob);
-  sc.audio = blob;
-  sc.duration = buf.duration;
-  invalidatePreview();
+  setAudio(sc, blob, "ai", buf.duration);
 }
+$("btn-silent").addEventListener("click", async () => {
+  if (busy || !project) return;
+  const pending = allScenes().filter((s) => !s.audio);
+  if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen audio.");
+  for (const sc of pending) setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration));
+  await saveProject(project);
+  renderScript();
+  setStatus("voice-status", `${pending.length} escena(s) quedaron como solo texto. Agrega música de fondo en el paso 1 si quieres.`);
+});
 function markAllStale() {
   // Cambiar voz o estilo no borra el audio existente; solo avisa.
   setStatus("voice-status", "Cambiaste la voz: usa ↻ en cada escena o “Regenerar toda la voz”.");
@@ -346,6 +464,7 @@ async function preparePreview() {
   const voices = await Promise.all(sc.map((s) => decode(s.audio)));
   sc.forEach((s, i) => (s.duration = voices[i].duration));
   timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc });
+  timeline.aiVoice = sc.some((s) => kindOf(s) === "ai");
   const music = project.music ? await decode(project.music).catch(() => null) : null;
   mixed = await mix(timeline, voices, music);
   player = createPlayer(mixed);

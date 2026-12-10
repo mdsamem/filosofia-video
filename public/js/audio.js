@@ -66,3 +66,15 @@ export function createPlayer(buffer) {
     seek(t) { const was = !!src; offset = t; if (was) this.play(t); },
   };
 }
+
+/** WAV de silencio (mono, 8 kHz): da su duración a una escena sin voz. */
+export function silentWav(seconds) {
+  const rate = 8000, n = Math.max(1, Math.round(seconds * rate)), bytes = n * 2;
+  const v = new DataView(new ArrayBuffer(44 + bytes));
+  const s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  s(0, "RIFF"); v.setUint32(4, 36 + bytes, true); s(8, "WAVE"); s(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  s(36, "data"); v.setUint32(40, bytes, true);
+  return new Blob([v.buffer], { type: "audio/wav" });
+}
