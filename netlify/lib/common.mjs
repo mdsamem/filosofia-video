@@ -65,7 +65,15 @@ export async function claudeJson({ system, user, schema, maxTokens = 8000, fetch
     throw new AiError(e?.name === "TimeoutError" ? "Claude tardó demasiado en responder. Intenta de nuevo." : "No se pudo conectar con Claude.");
   }
   const body = await res.json().catch(() => ({}));
-  if (res.status === 401 || res.status === 403) throw new AiError("Anthropic rechazó la clave (ANTHROPIC_API_KEY).", 502);
+  if (res.status === 401 || res.status === 403) {
+    // Pistas sin revelar la clave: forma del valor y mensaje de Anthropic.
+    const hint = !key.startsWith("sk-ant-")
+      ? `El valor guardado no parece una clave de Anthropic (empieza con “${key.slice(0, 6)}…”; debe empezar con “sk-ant-”).`
+      : res.status === 403
+        ? "La clave existe pero no tiene permiso (revisa que su espacio de trabajo tenga saldo y acceso a la API)."
+        : "La clave no es válida o fue eliminada en console.anthropic.com. Crea una nueva y pégala completa.";
+    throw new AiError(`Anthropic rechazó la clave (ANTHROPIC_API_KEY). ${hint}${body?.error?.message ? ` Detalle: ${body.error.message}` : ""}`, 502);
+  }
   if (res.status === 429 || res.status === 529) throw new AiError("Claude está saturado o se alcanzó el límite. Intenta en un minuto.", 503);
   if (!res.ok) throw new AiError(`Error de Claude (${res.status}): ${body?.error?.message ?? "desconocido"}`);
   if (body.stop_reason === "refusal") throw new AiError("Claude no quiso generar este contenido. Reformula el argumento.", 422);
