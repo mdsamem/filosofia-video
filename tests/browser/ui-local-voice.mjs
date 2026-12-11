@@ -1,0 +1,47 @@
+import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+const mp3 = readFileSync("tests/browser/voice.mp3");
+const fake = `export async function voices(){return [{key:"es_MX-claude-high"},{key:"es_MX-ald-medium"},{key:"en_US-hfc_female-medium"}];}
+export async function stored(){return [];}
+export async function predict({text,voiceId},cb){ window.__calls=(window.__calls||[]); window.__calls.push({text,voiceId}); cb&&cb({loaded:5,total:10}); return await (await fetch("https://fake.local/v.mp3")).blob(); }`;
+const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
+const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("Failed to load resource")) errors.push(m.text()); });
+await page.route("https://cdn.jsdelivr.net/npm/@mintplex-labs/**", (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: fake }));
+await page.route("https://fake.local/**", (r) => r.fulfill({ contentType: "audio/mpeg", headers: { "access-control-allow-origin": "*" }, body: mp3 }));
+await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
+await page.route("**/api/**", async (route) => {
+  const url = route.request().url();
+  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: null, voices: [], ttsDeprecation: null }) });
+  if (url.endsWith("/api/outline")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ outline: { title: "Spinoza", hook: "h", sections: [{ heading: "A", goal: "g" }, { heading: "B", goal: "g" }] } }) });
+  if (url.endsWith("/api/section")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ scenes: [{ narration: "¿Qué es el conatus? — el esfuerzo por **perseverar**.", onScreenText: "Conatus", mood: "misterio" }] }) });
+  route.fulfill({ status: 404, body: "" });
+});
+await page.goto("http://localhost:4173/");
+await page.fill("#login-password", "clave");
+await page.click("#form-login button");
+await page.waitForSelector("#view-app:not([hidden])");
+await page.waitForTimeout(3000); console.log("opts", await page.$$eval("#in-local-voice option", (o) => o.map((x) => x.value)), errors);
+const options = await page.$$eval("#in-local-voice option", (o) => o.map((x) => x.textContent));
+await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
+await page.selectOption("#in-minutes", "3");
+await page.click("#btn-script");
+await page.waitForTimeout(5000); console.log("script", await page.textContent("#script-status"), await page.$$eval(".scene", e=>e.length));
+await page.click("#btn-try-voice");
+await page.waitForTimeout(6000); console.log("status", await page.textContent("#voice-status"), errors);
+await page.fill("#in-deep", "0.84");
+await page.dispatchEvent("#in-deep", "input");
+const deepLabel = await page.textContent("#deep-label");
+await page.click("#btn-local-voice");
+await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Voz lista"), null, { timeout: 30000 });
+const labels = await page.$$eval(".scene .scene-audio", (els) => els.map((e) => e.textContent));
+const calls = await page.evaluate(() => window.__calls);
+await page.waitForSelector("#preview-ready:not([hidden])");
+await page.click("#btn-export");
+await page.waitForSelector("#download a", { timeout: 120000 });
+const dl = await page.textContent("#download a");
+console.log(JSON.stringify({ options, deepLabel, labels, calls, dl, errors }, null, 1));
+await browser.close();

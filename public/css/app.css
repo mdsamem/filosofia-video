@@ -91,3 +91,6 @@ a.download { color: var(--accent); font-weight: 600; }
 .scene-rec.recording { background: var(--risk); color: #1a0f0f; border-color: var(--risk); }
 .notice { border: 1px solid var(--warn); background: rgba(240, 195, 106, 0.08); border-radius: 12px; padding: 12px 14px; }
 .notice p { margin: 0 0 6px; }
+.local-voice { border: 1px solid var(--accent); background: rgba(195, 177, 255, 0.06); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.local-voice p { margin: 0 0 8px; }
+.local-voice input[type="range"] { padding: 0; accent-color: var(--accent); }

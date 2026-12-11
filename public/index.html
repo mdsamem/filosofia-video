@@ -88,14 +88,26 @@
       <!-- 3. Voz -->
       <div class="card" id="card-voice" hidden>
         <h2><span class="step">3</span> Voz</h2>
-        <p class="muted small">Cada escena necesita su audio. Puedes mezclar las tres formas:</p>
+        <div class="local-voice">
+          <p><b>🗣 Voz gratis (sin claves):</b> una voz sintética en español que se genera en tu propia computadora. La primera vez descarga la voz (60–110 MB, una sola vez); después es instantánea. Usa Chrome o Edge en computadora.</p>
+          <div class="grid3">
+            <label class="field"><span>Voz</span><select id="in-local-voice"><option value="es_MX-claude-high">Claude · México · alta calidad</option></select></label>
+            <label class="field"><span>Tono: <b id="deep-label">más grave</b></span><input id="in-deep" type="range" min="0.8" max="1" step="0.02" value="0.9" /></label>
+            <div class="field"><span>&nbsp;</span><button id="btn-local-voice" class="btn primary" type="button">🗣 Generar voz gratis</button></div>
+          </div>
+          <div class="row" style="margin-top:0">
+            <button id="btn-try-voice" class="btn tiny" type="button">▶ Probar voz</button>
+            <span class="muted small">Mueve “Tono” a la izquierda para una voz más grave y pausada, de narrador mayor.</span>
+          </div>
+        </div>
+        <p class="muted small">También puedes poner el audio de cada escena a mano (se pueden mezclar):</p>
         <ul class="voice-help muted small">
           <li><b>🎙 Grabar</b>: lee tú la escena con el micrófono (clic para empezar, clic para terminar).</li>
           <li><b>📁 Subir</b>: un audio tuyo para esa escena (por ejemplo la voz de anciano exportada de CapCut).</li>
           <li><b>Solo texto</b>: sin voz; el texto aparece como subtítulos con música de fondo, al ritmo de lectura.</li>
         </ul>
         <div class="row">
-          <button id="btn-silent" class="btn primary" type="button">Completar con solo texto</button>
+          <button id="btn-silent" class="btn" type="button">Completar con solo texto</button>
           <button id="btn-voice" class="btn" type="button" hidden>Generar voz IA</button>
           <span id="voice-status" class="muted small"></span>
         </div>

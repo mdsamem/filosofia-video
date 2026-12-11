@@ -3,7 +3,7 @@
 Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
 
 1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
-2. **Voz (sin clave extra).** Solo con Claude: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional — voz IA:** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
+2. **Voz (sin clave extra).** 🗣 **Voz gratis en el navegador** con Piper (código abierto; voces en español como `es_MX-claude-high`): el modelo se descarga una sola vez de Hugging Face y la voz se genera en tu computadora, con control de tono para una voz más grave y pausada. Además: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional — voz IA:** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
 3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
 4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
 

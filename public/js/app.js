@@ -2,6 +2,7 @@
 import { getConfig, getPassword, makeOutline, makeSection, makeVoice, readPdf, setPassword } from "./api.js";
 import { createPlayer, decode, mix, silentWav } from "./audio.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
+import { DEFAULT_VOICE, spanishVoices, speak } from "./localtts.js";
 import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteProject, getProject, listProjects, saveProject } from "./store.js";
@@ -27,7 +28,8 @@ const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
 const allScenes = () => (project?.sections ?? []).flatMap((s) => s.scenes);
 /** Origen del audio de una escena. Proyectos viejos sin "kind" tenían voz IA. */
 const kindOf = (sc) => (sc.audio ? sc.audioKind ?? "ai" : null);
-const KIND_LABEL = { ai: "voz IA", mic: "tu voz", file: "audio", silent: "solo texto" };
+const KIND_LABEL = { ai: "voz IA", local: "voz gratis", mic: "tu voz", file: "audio", silent: "solo texto" };
+const SYNTH = new Set(["ai", "local"]);
 /** Escena sin voz: dura lo que tarda en leerse el subtítulo. */
 const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
@@ -55,6 +57,7 @@ async function boot() {
   $("config-warning").hidden = !warn.length;
   $("config-warning").innerHTML = warn.map((w) => `<div>• ${esc(w)}</div>`).join("");
   fillVoices();
+  fillLocalVoices();
   await refreshList();
   const list = await listProjects();
   await openProject(list[0]?.id ?? null);
@@ -136,6 +139,9 @@ async function openProject(id) {
   $("in-channel").value = project.channel;
   if ([...$("in-voice").options].some((o) => o.value === project.voice)) $("in-voice").value = project.voice;
   $("in-instructions").value = project.instructions || DEFAULT_INSTRUCTIONS;
+  $("in-local-voice").value = project.localVoice || DEFAULT_VOICE;
+  $("in-deep").value = String(project.deep ?? 0.9);
+  updateDeepLabel();
   $("music-name").textContent = project.musicName ? `Música: ${project.musicName}` : "";
   $("in-title").value = project.title;
   $("download").innerHTML = "";
@@ -286,7 +292,7 @@ function sceneEl(sc, n, si, ci) {
   text.addEventListener("input", () => {
     sc.narration = text.value;
     // La voz IA se vuelve a generar; la de "solo texto" se ajusta al nuevo largo; tu grabación o audio se conservan.
-    if (kindOf(sc) === "ai") { sc.audio = null; sc.duration = 0; refresh(); }
+    if (SYNTH.has(kindOf(sc))) { sc.audio = null; sc.duration = 0; refresh(); }
     else if (kindOf(sc) === "silent") { setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration)); refresh(); }
     invalidatePreview();
     updateMeta();
@@ -407,6 +413,81 @@ async function voiceFor(sc) {
   const buf = await decode(blob);
   setAudio(sc, blob, "ai", buf.duration);
 }
+// ── Voz gratis en el navegador (Piper) ──────────────────────────────
+async function fillLocalVoices() {
+  try {
+    const list = await spanishVoices();
+    const current = project?.localVoice || DEFAULT_VOICE;
+    $("in-local-voice").innerHTML = list.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}${v.stored ? " ✓ descargada" : ""}</option>`).join("");
+    $("in-local-voice").value = list.some((v) => v.id === current) ? current : list[0]?.id ?? DEFAULT_VOICE;
+  } catch {
+    /* queda la opción por defecto */
+  }
+}
+function updateDeepLabel() {
+  const d = Number($("in-deep").value);
+  $("deep-label").textContent = d >= 0.99 ? "normal" : d >= 0.93 ? "un poco más grave" : d >= 0.86 ? "grave y pausada" : "muy grave (anciano)";
+}
+$("in-deep").addEventListener("input", () => {
+  updateDeepLabel();
+  if (!project) return;
+  project.deep = Number($("in-deep").value);
+  persist();
+});
+$("in-local-voice").addEventListener("change", () => {
+  if (!project) return;
+  project.localVoice = $("in-local-voice").value;
+  persist();
+});
+const downloadMsg = (f) => setStatus("voice-status", `Descargando la voz por única vez… ${Math.round(f * 100)} %`);
+let tryAudio;
+$("btn-try-voice").addEventListener("click", async () => {
+  if (busy) return;
+  await withBusy(async () => {
+    try {
+      setStatus("voice-status", "Preparando la voz…");
+      const blob = await speak("Desde los griegos, la filosofía comienza con el asombro. Preguntarse por qué hay algo y no más bien nada.", $("in-local-voice").value, Number($("in-deep").value), downloadMsg);
+      tryAudio?.pause();
+      tryAudio = new Audio(URL.createObjectURL(blob));
+      await tryAudio.play();
+      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz gratis”.");
+      fillLocalVoices();
+    } catch (e) {
+      alertStatus("voice-status", e.message);
+    }
+  });
+});
+$("btn-local-voice").addEventListener("click", async () => {
+  if (busy || !project) return;
+  // Se narran las escenas sin audio y las de "solo texto"; tu voz y tus audios se respetan.
+  const pending = allScenes().filter((s) => !s.audio || kindOf(s) === "silent" || kindOf(s) === "local");
+  if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
+  const voice = $("in-local-voice").value, deep = Number($("in-deep").value);
+  await withBusy(async () => {
+    let done = 0;
+    try {
+      for (const sc of pending) {
+        setStatus("voice-status", `Generando voz… escena ${done + 1} de ${pending.length}`);
+        const blob = await speak(sc.narration, voice, deep, downloadMsg);
+        const buf = await decode(blob);
+        setAudio(sc, blob, "local", buf.duration);
+        done++;
+        $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
+      }
+      await saveProject(project);
+      renderScript();
+      setStatus("voice-status", `Voz lista en ${done} escena(s). Baja al paso 4 para producir el video.`);
+      fillLocalVoices();
+      await preparePreview();
+      $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      await saveProject(project);
+      renderScript();
+      alertStatus("voice-status", `${e.message} (${done} de ${pending.length} escenas quedaron con voz)`);
+    }
+  });
+});
+
 async function fillSilent() {
   if (busy || !project) return;
   const pending = allScenes().filter((s) => !s.audio);
@@ -476,7 +557,7 @@ async function preparePreview() {
   const voices = await Promise.all(sc.map((s) => decode(s.audio)));
   sc.forEach((s, i) => (s.duration = voices[i].duration));
   timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc });
-  timeline.aiVoice = sc.some((s) => kindOf(s) === "ai");
+  timeline.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
   const music = project.music ? await decode(project.music).catch(() => null) : null;
   mixed = await mix(timeline, voices, music);
   player = createPlayer(mixed);
