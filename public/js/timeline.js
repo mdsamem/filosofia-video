@@ -53,7 +53,7 @@ export function buildTimeline(p) {
     const start = t;
     const audioEnd = start + dur;
     const end = audioEnd + (i < p.scenes.length - 1 ? GAP : 0.6);
-    scenes.push({ index: i, start, end, audioStart: start, audioEnd, mood: s.mood, onScreenText: s.onScreenText });
+    scenes.push({ index: i, start, end, audioStart: start, audioEnd, mood: s.mood, onScreenText: s.onScreenText, img: s.img ?? null, credit: s.credit ?? "" });
     const phrases = chunkPhrases(s.narration);
     const weights = phrases.map((x) => x.length + 4);
     const sum = weights.reduce((a, b) => a + b, 0) || 1;

@@ -29,3 +29,4 @@ export const makeSection = (argument, outline, index, minutes) => call("/api/sec
 export const makeVoice = (text, voice, instructions, deep) => call("/api/tts", { text, voice, instructions, deep }, { asBlob: true });
 export const readPdf = (payload) => call("/api/pdf", payload);
 export const makeShort = (payload) => call("/api/short", payload);
+export const imageQueries = (title, scenes) => call("/api/image-queries", { title, scenes });

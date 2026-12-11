@@ -102,6 +102,14 @@
           <div class="caption-head"><b>Texto para publicar</b><button id="btn-copy-caption" class="btn tiny" type="button">📋 Copiar</button></div>
           <textarea id="in-caption" rows="3"></textarea>
         </div>
+        <div id="images-box" class="images-box" hidden>
+          <div><b>🖼 Imágenes libres para cada escena</b><span class="muted small">Claude elige qué buscar y la app trae imágenes con licencia libre de Wikimedia Commons (pinturas, retratos, esculturas, paisajes). Puedes cambiar cada una, buscar otra o subir la tuya.</span></div>
+          <div class="row" style="margin-top:0">
+            <button id="btn-images" class="btn primary" type="button">🖼 Buscar imágenes</button>
+            <label class="check"><input id="in-credits" type="checkbox" checked /> Mostrar crédito en el video</label>
+            <span id="images-status" class="muted small"></span>
+          </div>
+        </div>
         <div id="sections"></div>
       </div>
 
@@ -203,6 +211,10 @@
             <p class="muted small">El MP4 final queda así: <b>intro → video generado → despedida</b>. La vista previa muestra solo la parte generada; la intro y la despedida se unen al producir el MP4.</p>
           </div>
         </div>
+        <div id="credits-box" class="caption-box" hidden>
+          <div class="caption-head"><b>Créditos de imágenes</b> <span class="muted small">pégalos en la descripción del video (lo piden las licencias)</span><button id="btn-copy-credits" class="btn tiny" type="button">📋 Copiar</button></div>
+          <textarea id="in-credits-text" rows="3" readonly></textarea>
+        </div>
         <div id="preview-ready">
         <div class="player">
           <canvas id="preview" width="1280" height="720"></canvas>
@@ -246,6 +258,19 @@
         <button class="btn tiny scene-del" type="button" title="Eliminar escena">✕</button>
       </div>
       <textarea class="scene-text" rows="2"></textarea>
+      <div class="scene-img">
+        <img class="img-thumb" alt="" hidden />
+        <div class="img-info">
+          <span class="img-credit muted small">Sin imagen</span>
+          <div class="img-tools">
+            <input class="img-q" placeholder="Buscar imagen (ej. Plato statue)" />
+            <button class="btn tiny img-search" type="button" title="Buscar en Wikimedia Commons">🔎</button>
+            <button class="btn tiny img-next" type="button" title="Otra imagen de la misma búsqueda" hidden>↻ Otra</button>
+            <label class="btn tiny" title="Subir mi imagen">📁<input class="img-file" type="file" accept="image/*" hidden /></label>
+            <button class="btn tiny img-del" type="button" title="Quitar imagen" hidden>✕</button>
+          </div>
+        </div>
+      </div>
     </div>
   </template>
 

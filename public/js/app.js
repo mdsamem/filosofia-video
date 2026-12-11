@@ -1,5 +1,6 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
-import { getConfig, getPassword, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
+import { getConfig, getPassword, imageQueries, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
+import { creditLine, downloadImage, searchImages, shortCredit } from "./images.js";
 import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
 import { LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
@@ -454,6 +455,154 @@ $("btn-make-short").addEventListener("click", async () => {
   await generateShort(`Título: ${parent.title}\n\n${script}`.slice(0, 40000), true);
 });
 
+// ── Imágenes por escena (Wikimedia Commons) ────────────────────────
+const bitmaps = new WeakMap();
+async function bitmapFor(blob) {
+  if (!blob) return null;
+  if (!bitmaps.has(blob)) bitmaps.set(blob, createImageBitmap(blob).catch(() => null));
+  return bitmaps.get(blob);
+}
+const candidates = new Map(); // id de escena → { query, list, idx } (solo en memoria)
+const thumbUrls = new WeakMap();
+function thumbUrl(blob) {
+  if (!thumbUrls.has(blob)) thumbUrls.set(blob, URL.createObjectURL(blob));
+  return thumbUrls.get(blob);
+}
+function paintSceneImage(node, sc) {
+  const img = node.querySelector(".img-thumb");
+  img.hidden = !sc.image;
+  if (sc.image) img.src = thumbUrl(sc.image);
+  else img.removeAttribute("src");
+  const c = node.querySelector(".img-credit");
+  c.textContent = !sc.image ? "Sin imagen" : sc.imageMeta?.own ? "Tu imagen" : creditLine(sc.imageMeta);
+  c.title = sc.imageMeta?.page ?? "";
+  node.querySelector(".img-del").hidden = !sc.image;
+  node.querySelector(".img-next").hidden = !(candidates.get(sc.id)?.list.length > 1);
+  if (sc.imageQuery && !node.querySelector(".img-q").value) node.querySelector(".img-q").value = sc.imageQuery;
+}
+/** Pone en la escena la siguiente imagen de su búsqueda (sin repetir las ya usadas en el video). */
+async function nextImage(sc, { query, fresh = false } = {}) {
+  let entry = candidates.get(sc.id);
+  if (fresh || !entry || entry.query !== query) {
+    const list = await searchImages(query, { portrait: isShort() });
+    if (!list.length) throw new Error(`No encontré imágenes libres para “${query}”. Prueba con otras palabras (mejor en inglés).`);
+    entry = { query, list, idx: -1 };
+    candidates.set(sc.id, entry);
+  }
+  const used = new Set(allScenes().filter((x) => x !== sc).map((x) => x.imageMeta?.page).filter(Boolean));
+  for (let step = 1; step <= entry.list.length; step++) {
+    const i = (entry.idx + step) % entry.list.length;
+    const c = entry.list[i];
+    if (used.has(c.page) && step < entry.list.length) continue;
+    try {
+      sc.image = await downloadImage(c);
+      sc.imageMeta = c;
+      sc.imageQuery = query;
+      entry.idx = i;
+      invalidatePreview();
+      persist();
+      return;
+    } catch { /* prueba la siguiente */ }
+  }
+  throw new Error("No se pudo descargar ninguna imagen de esa búsqueda.");
+}
+function bindSceneImage(node, sc) {
+  const q = node.querySelector(".img-q");
+  paintSceneImage(node, sc);
+  const run = async (fn) => {
+    const btns = node.querySelectorAll(".img-tools button");
+    btns.forEach((b) => (b.disabled = true));
+    node.querySelector(".img-credit").textContent = "Buscando en Wikimedia Commons…";
+    try {
+      await fn();
+    } catch (e) {
+      alertStatus("images-status", e.message);
+    }
+    btns.forEach((b) => (b.disabled = false));
+    paintSceneImage(node, sc);
+  };
+  const search = () => q.value.trim() && run(() => nextImage(sc, { query: q.value.trim(), fresh: true }));
+  node.querySelector(".img-search").addEventListener("click", search);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } });
+  node.querySelector(".img-next").addEventListener("click", () => run(() => nextImage(sc, { query: candidates.get(sc.id)?.query ?? q.value.trim() })));
+  node.querySelector(".img-del").addEventListener("click", () => {
+    sc.image = null;
+    sc.imageMeta = null;
+    invalidatePreview();
+    persist();
+    paintSceneImage(node, sc);
+  });
+  node.querySelector(".img-file").addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > 15 * 1024 * 1024) return alertStatus("images-status", "La imagen supera 15 MB.");
+    if (!(await createImageBitmap(f).catch(() => null))) return alertStatus("images-status", "No se pudo abrir esa imagen.");
+    sc.image = f;
+    sc.imageMeta = { own: true, title: f.name };
+    invalidatePreview();
+    persist();
+    paintSceneImage(node, sc);
+  });
+}
+$("in-credits").addEventListener("change", () => {
+  if (!project) return;
+  project.showCredits = $("in-credits").checked;
+  invalidatePreview();
+  persist();
+});
+$("btn-images").addEventListener("click", async () => {
+  if (busy || !project) return;
+  const sc = allScenes();
+  const pending = sc.filter((x) => !x.image);
+  if (!pending.length) return setStatus("images-status", "Todas las escenas ya tienen imagen. Usa ↻ Otra o ✕ en cada escena para cambiarlas.");
+  await withBusy(async () => {
+    try {
+      setStatus("images-status", "Claude está eligiendo qué imagen va en cada escena…");
+      const { queries } = await imageQueries(project.title, pending.map((x) => ({ narration: x.narration, onScreenText: x.onScreenText })));
+      let done = 0, failed = 0;
+      const queue = pending.map((x, i) => [x, queries[i]]);
+      // De 3 en 3, en orden, para no saturar a Wikimedia y evitar repetir imágenes.
+      const worker = async () => {
+        while (queue.length) {
+          const [x, query] = queue.shift();
+          try {
+            await nextImage(x, { query, fresh: true });
+          } catch {
+            failed++;
+            x.imageQuery = query;
+          }
+          done++;
+          setStatus("images-status", `Imágenes: ${done} de ${pending.length}…`);
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      await saveProject(project);
+      renderScript();
+      const msg = `Listo: ${done - failed} escena(s) con imagen.${failed ? ` ${failed} sin resultado: escribe otra búsqueda en esa escena y pulsa 🔎.` : ""}`;
+      (failed ? alertStatus : setStatus)("images-status", msg);
+      renderCredits();
+    } catch (e) {
+      alertStatus("images-status", e.message);
+    }
+  });
+});
+/** Lista de créditos para la descripción del video. */
+function renderCredits() {
+  const lines = [...new Set(allScenes().filter((x) => x.image && !x.imageMeta?.own && x.imageMeta).map((x) => `• ${creditLine(x.imageMeta)} — ${x.imageMeta.page}`))];
+  $("credits-box").hidden = !lines.length;
+  $("in-credits-text").value = lines.length ? `Créditos de imágenes (Wikimedia Commons):\n${lines.join("\n")}` : "";
+}
+$("btn-copy-credits").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("in-credits-text").value);
+    $("btn-copy-credits").textContent = "✓ Copiado";
+  } catch {
+    $("in-credits-text").select();
+  }
+  setTimeout(() => ($("btn-copy-credits").textContent = "📋 Copiar"), 2000);
+});
+
 // ── PDF → argumento ────────────────────────────────────────────────
 $("in-pdf").addEventListener("change", async () => {
   const files = [...($("in-pdf").files ?? [])];
@@ -540,6 +689,9 @@ function renderScript() {
   $("card-script").hidden = !has;
   $("short-promo").hidden = !has || isShort() || !allScenes().length;
   $("short-caption").hidden = !isShort() || !project?.caption;
+  $("images-box").hidden = !allScenes().length;
+  renderCredits();
+  $("in-credits").checked = project?.showCredits !== false;
   if (isShort()) $("in-caption").value = project.caption ?? "";
   $("card-voice").hidden = !allScenes().length;
   const root = $("sections");
@@ -575,6 +727,7 @@ function sceneEl(sc, n, si, ci) {
     node.classList.toggle("stale", !sc.audio && allScenes().some((x) => x.audio));
   };
   refresh();
+  bindSceneImage(node, sc);
   key.addEventListener("input", () => { sc.onScreenText = key.value; invalidatePreview(); persist(); });
   mood.addEventListener("change", () => { sc.mood = mood.value; invalidatePreview(); persist(); });
   text.addEventListener("input", () => {
@@ -997,8 +1150,11 @@ async function buildPreview() {
     await document.fonts.ready;
     const voices = await Promise.all(sc.map((s) => decode(s.audio)));
     sc.forEach((s, i) => (s.duration = voices[i].duration));
-    const tl = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc, ...(isShort() ? { titleSec: 2.2, outroSec: 2.5 } : {}) });
+    const imgs = await Promise.all(sc.map((s) => bitmapFor(s.image)));
+    const withImg = sc.map((s, i) => ({ ...s, img: imgs[i], credit: s.imageMeta?.own ? "" : shortCredit(s.imageMeta) }));
+    const tl = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: withImg, ...(isShort() ? { titleSec: 2.2, outroSec: 2.5 } : {}) });
     tl.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
+    tl.showCredits = project.showCredits !== false;
     if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
     const music = await musicBuffer(musicMode(), tl.total);
     const mx = await mix(tl, voices, music, project.musicVolume ?? 0.12);

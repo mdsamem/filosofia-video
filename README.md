@@ -19,6 +19,10 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
    - `OPENAI_API_KEY`: para la voz. Debe ser una clave de API real, que empieza con `sk-`.
 3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
 
+## Imágenes libres por escena
+
+En el paso 2, **🖼 Buscar imágenes**: Claude propone qué buscar para cada escena y la app trae imágenes de **Wikimedia Commons** (solo dominio público, CC0, CC BY y CC BY-SA; sin claves). Cada escena tiene 🔎 buscar, ↻ otra, 📁 subir la tuya y ✕ quitar. En el video la imagen hace un acercamiento lento con fundidos; las verticales se muestran completas sobre un fondo desenfocado. El crédito aparece pequeño en una esquina (se puede apagar) y en el paso 4 está la lista de créditos para pegar en la descripción.
+
 ## Shorts, Reels y TikTok (hasta 1 minuto)
 
 - En el paso 1 elige **Short / Reel / TikTok** (vertical 9:16) y la duración (30 s, 45 s o 1 min): Claude escribe un guion corto con gancho inicial, idea central y cierre, más el texto para publicar con hashtags.

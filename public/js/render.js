@@ -77,6 +77,53 @@ function background(ctx, W, H, mood, seed, t, alpha) {
   ctx.globalAlpha = 1;
 }
 
+// ── Imágenes de escena ───────────────────────────────────────────────
+const composites = new WeakMap();
+const mkCanvas = (w, h) => (typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h }));
+/** Imagen ajustada al cuadro (se hace una vez por tamaño). Si la forma no coincide,
+ *  se muestra completa sobre una copia desenfocada de sí misma, en vez de recortarla. */
+function composite(img, W, H) {
+  let byImg = composites.get(img);
+  if (!byImg) composites.set(img, (byImg = new Map()));
+  const key = `${W}x${H}`;
+  if (byImg.has(key)) return byImg.get(key);
+  const c = mkCanvas(W, H), g = c.getContext("2d");
+  const iw = img.width, ih = img.height;
+  const cover = Math.max(W / iw, H / ih), contain = Math.min(W / iw, H / ih);
+  const ratio = iw / ih / (W / H);
+  if (ratio > 0.78 && ratio < 1.28) {
+    g.drawImage(img, (W - iw * cover) / 2, (H - ih * cover) / 2, iw * cover, ih * cover);
+  } else {
+    const sw = Math.max(1, Math.round(W / 16)), sh = Math.max(1, Math.round(H / 16));
+    const small = mkCanvas(sw, sh), sg = small.getContext("2d");
+    sg.drawImage(img, (sw - iw * cover / 16) / 2, (sh - ih * cover / 16) / 2, iw * cover / 16, ih * cover / 16);
+    g.imageSmoothingQuality = "high";
+    g.filter = "blur(6px)";
+    g.drawImage(small, -W * 0.05, -H * 0.05, W * 1.1, H * 1.1);
+    g.filter = "none";
+    g.fillStyle = "rgba(0,0,0,0.35)";
+    g.fillRect(0, 0, W, H);
+    g.drawImage(img, (W - iw * contain) / 2, (H - ih * contain) / 2, iw * contain, ih * contain);
+  }
+  byImg.set(key, c);
+  return c;
+}
+
+/** Imagen con acercamiento lento (efecto Ken Burns) y capa oscura para leer el texto. */
+function sceneImage(ctx, W, H, scene, t, alpha) {
+  if (!scene?.img || alpha <= 0) return;
+  const comp = composite(scene.img, W, H);
+  const k = Math.min(1, Math.max(0, (t - scene.start) / Math.max(1, scene.end - scene.start + 0.8)));
+  const zoom = 1.03 + 0.09 * k;
+  const dir = scene.index % 2 ? 1 : -1;
+  const dx = (k - 0.5) * W * 0.035 * dir, dy = (k - 0.5) * H * 0.02;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(comp, (W - W * zoom) / 2 + dx, (H - H * zoom) / 2 + dy, W * zoom, H * zoom);
+  ctx.fillStyle = "rgba(0,0,0,0.42)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+
 /** Dibuja el instante t (segundos) de la línea de tiempo. */
 export function drawFrame(ctx, W, H, tl, t) {
   // Escala respecto a 720p (horizontal) o 720 de ancho (vertical 9:16).
@@ -92,6 +139,10 @@ export function drawFrame(ctx, W, H, tl, t) {
   // Fundido con la escena anterior (0.8 s).
   const prev = tl.scenes[i - 1];
   if (prev && t - scene.start < 0.8) background(ctx, W, H, prev.mood, i, t, 1 - ease((t - scene.start) / 0.8));
+  // Imagen de la escena, con fundido desde la imagen anterior.
+  const fade = prev && t - scene.start < 0.8 ? ease((t - scene.start) / 0.8) : 1;
+  if (prev?.img && fade < 1) sceneImage(ctx, W, H, prev, t, 1 - (scene?.img ? 0 : fade));
+  sceneImage(ctx, W, H, scene, t, prev?.img ? fade : scene?.img ? fade : 0);
   ctx.drawImage(vignette(ctx, W, H), 0, 0);
 
   const p = PALETTES[mood] ?? PALETTES.calma;
@@ -139,6 +190,15 @@ export function drawFrame(ctx, W, H, tl, t) {
     ctx.fill();
     ctx.fillStyle = "#ffffff";
     lines.forEach((l, j) => ctx.fillText(l, W / 2, y + padY + lh / 2 + j * lh));
+  }
+
+  // Crédito de la imagen (lo piden las licencias CC BY / BY-SA).
+  if (!inOutro && scene?.img && scene.credit && tl.showCredits !== false) {
+    ctx.font = `500 ${Math.round(12 * s)}px ${FONTS.body}`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = portrait ? "top" : "bottom";
+    ctx.fillStyle = "rgba(255,255,255,0.62)";
+    ctx.fillText(`Imagen: ${scene.credit}`, W - 14 * s, portrait ? 16 * s : H - 10 * s);
   }
 
   if (inOutro) drawOutro(ctx, W, H, s, tl.channel, t - tl.outroStart, p, tl.outroSec ?? OUTRO_SEC, tl.aiVoice !== false);

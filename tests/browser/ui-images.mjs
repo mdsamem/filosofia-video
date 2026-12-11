@@ -1,0 +1,60 @@
+import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+const mp3 = readFileSync("tests/browser/voice.mp3");
+const land = readFileSync("/tmp/landscape.jpg"), port = readFileSync("/tmp/portrait.jpg");
+const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
+const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+const page = await ctx.newPage();
+const errors = [], searches = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("Failed to load resource")) errors.push(m.text()); });
+const pageFor = (i, q, portrait, license = "CC BY-SA 4.0") => ({ pageid: i, index: i, title: `File:${q} ${i}.jpg`, imageinfo: [{ thumburl: `https://upload.wikimedia.org/thumb/${portrait ? "p" : "l"}/${encodeURIComponent(q)}-${i}.jpg`, thumbwidth: portrait ? 800 : 1280, thumbheight: portrait ? 1100 : 853, width: portrait ? 1600 : 2560, height: portrait ? 2200 : 1706, mime: "image/jpeg", descriptionurl: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(q)}_${i}.jpg`, extmetadata: { LicenseShortName: { value: license }, Artist: { value: `<a href="#">Autor ${i}</a>` } } }] });
+await page.route("https://commons.wikimedia.org/**", (route) => {
+  const u = new URL(route.request().url());
+  const q = u.searchParams.get("gsrsearch").replace("filetype:bitmap ", "");
+  searches.push({ q, origin: u.searchParams.get("origin"), width: u.searchParams.get("iiurlwidth") });
+  const pages = {};
+  if (!/nada/.test(q)) [pageFor(1, q, true), pageFor(2, q, false, "CC BY-NC 2.0"), pageFor(3, q, false), pageFor(4, q, false, "Public domain")].forEach((p) => (pages[p.pageid] = p));
+  route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ query: { pages } }) });
+});
+await page.route("https://upload.wikimedia.org/**", (route) => route.fulfill({ contentType: "image/jpeg", headers: { "access-control-allow-origin": "*" }, body: route.request().url().includes("/p/") ? port : land }));
+await page.route("https://cdn.jsdelivr.net/**", (r) => r.abort());
+await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
+await page.route("**/api/**", async (route) => {
+  const url = route.request().url();
+  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: null, voices: [] }) });
+  if (url.endsWith("/api/outline")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ outline: { title: "Spinoza y el conatus", hook: "h", sections: [{ heading: "A", goal: "g" }, { heading: "B", goal: "g" }] } }) });
+  if (url.endsWith("/api/section")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ scenes: [{ narration: "¿Qué es el conatus? Es el esfuerzo por perseverar en el ser.", onScreenText: "Conatus", mood: "misterio" }, { narration: "Spinoza pulía lentes en Ámsterdam mientras pensaba la naturaleza.", onScreenText: "Ámsterdam", mood: "calma" }] }) });
+  if (url.endsWith("/api/image-queries")) { const b = JSON.parse(route.request().postData()); return route.fulfill({ contentType: "application/json", body: JSON.stringify({ queries: b.scenes.map((_, i) => ["Baruch Spinoza portrait", "Amsterdam canal painting", "candle darkness", "nada que encontrar"][i]) }) }); }
+  route.fulfill({ status: 404, body: "" });
+});
+await page.goto("http://localhost:4173/");
+await page.fill("#login-password", "clave");
+await page.click("#form-login button");
+await page.waitForSelector("#view-app:not([hidden])");
+await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
+await page.selectOption("#in-minutes", "3");
+await page.click("#btn-script");
+await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+await page.click("#btn-images");
+await page.waitForFunction(() => /Listo/.test(document.getElementById("images-status").textContent), null, { timeout: 30000 });
+const r = { status: await page.textContent("#images-status"), credits: await page.$$eval(".img-credit", (e) => e.map((x) => x.textContent)), thumbs: await page.$$eval(".img-thumb", (e) => e.map((x) => !x.hidden)) };
+// ↻ Otra en la escena 1 cambia de imagen
+await page.click(".scene .img-next >> nth=0");
+await page.waitForTimeout(800);
+r.afterNext = await page.textContent(".img-credit >> nth=0");
+// búsqueda manual en la escena 4 (la que no tenía resultado)
+await page.fill(".scene .img-q >> nth=3", "Stoic statue");
+await page.click(".scene .img-search >> nth=3");
+await page.waitForTimeout(800);
+r.manual = await page.textContent(".img-credit >> nth=3");
+await page.click("#btn-silent");
+await page.waitForSelector("#preview-ready:not([hidden])");
+r.creditsText = await page.inputValue("#in-credits-text");
+await page.click("#btn-export");
+await page.waitForSelector("#download a", { timeout: 180000 });
+const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download a")]);
+await download.saveAs("/tmp/img-video.mp4");
+r.searches = searches.map((x) => `${x.q} [origin=${x.origin}, w=${x.width}]`);
+console.log(JSON.stringify({ ...r, errors }, null, 1));
+await browser.close();
