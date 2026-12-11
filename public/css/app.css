@@ -89,3 +89,5 @@ a.download { color: var(--accent); font-weight: 600; }
 .voice-help { margin: 0 0 4px; padding-left: 18px; display: grid; gap: 2px; }
 .scene-upload { display: inline-grid; place-items: center; }
 .scene-rec.recording { background: var(--risk); color: #1a0f0f; border-color: var(--risk); }
+.notice { border: 1px solid var(--warn); background: rgba(240, 195, 106, 0.08); border-radius: 12px; padding: 12px 14px; }
+.notice p { margin: 0 0 6px; }

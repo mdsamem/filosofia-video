@@ -42,6 +42,8 @@ const argument = await page.inputValue("#in-argument");
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+const step4Before = await page.isVisible("#preview-missing") && await page.isHidden("#preview-ready");
+const exportLabel = (await page.textContent("#btn-export")).trim();
 // 3. Audio: escena 1 grabada con el micrófono (falso), escena 2 audio subido, el resto solo texto.
 await page.click(".scene .scene-rec >> nth=0");
 await page.waitForTimeout(1500);
@@ -49,8 +51,8 @@ await page.click(".scene .scene-rec >> nth=0");
 await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("tu voz"), null, { timeout: 10000 });
 await page.setInputFiles(".scene .scene-file >> nth=1", { name: "voz.mp3", mimeType: "audio/mpeg", buffer: mp3 });
 await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[1].textContent.includes("audio"), null, { timeout: 10000 });
-await page.click("#btn-silent");
-await page.waitForSelector("#card-preview:not([hidden])");
+await page.click("#btn-silent-2");
+await page.waitForSelector("#preview-ready:not([hidden])");
 const labels = await page.$$eval(".scene .scene-audio", (els) => els.map((e) => e.textContent));
 // Editar texto de una escena "solo texto" ajusta su duración y no la deja sin audio.
 await page.fill(".scene .scene-text >> nth=3", "Una frase mucho más larga para comprobar que la duración de lectura cambia cuando el texto crece bastante más.");
@@ -65,5 +67,5 @@ await page.waitForSelector("#download a", { timeout: 120000 });
 const dlText = await page.textContent("#download a");
 const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download a")]);
 await download.saveAs("tests/browser/out-claude-only.mp4");
-console.log(JSON.stringify({ warningHidden, voiceFieldHidden, pdfSent: { texts: pdfBody.texts.length, pdfs: pdfBody.pdfs.map((p) => p.name), focus: pdfBody.focus }, argument, labels, edited, dlText, ttsCalls, errors }, null, 1));
+console.log(JSON.stringify({ step4Before, exportLabel, warningHidden, voiceFieldHidden, pdfSent: { texts: pdfBody.texts.length, pdfs: pdfBody.pdfs.map((p) => p.name), focus: pdfBody.focus }, argument, labels, edited, dlText, ttsCalls, errors }, null, 1));
 await browser.close();

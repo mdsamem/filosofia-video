@@ -104,7 +104,15 @@
 
       <!-- 4. Vista previa y exportación -->
       <div class="card" id="card-preview" hidden>
-        <h2><span class="step">4</span> Vista previa y exportación</h2>
+        <h2><span class="step">4</span> Producir el video</h2>
+        <div id="preview-missing" class="notice" hidden>
+          <p id="preview-missing-text"></p>
+          <div class="row">
+            <button id="btn-silent-2" class="btn primary" type="button">Producir sin voz (solo texto y música)</button>
+          </div>
+          <p class="muted small">O vuelve al paso 3 y graba tu voz 🎙 o sube un audio 📁 en las escenas que faltan.</p>
+        </div>
+        <div id="preview-ready">
         <div class="player">
           <canvas id="preview" width="1280" height="720"></canvas>
           <div class="controls">
@@ -114,13 +122,14 @@
           </div>
         </div>
         <div class="row">
-          <button id="btn-export" class="btn primary" type="button">Exportar MP4 (1280×720)</button>
+          <button id="btn-export" class="btn primary" type="button">🎬 Producir video MP4</button>
           <button id="btn-cancel" class="btn ghost" type="button" hidden>Cancelar</button>
           <span id="export-status" class="muted small"></span>
         </div>
         <div class="progress"><div id="export-bar"></div></div>
         <p id="download" class="row"></p>
         <p class="muted small">La exportación se hace en tu computadora (Chrome o Edge), más rápido que tiempo real. Si alguna escena usa voz generada por IA, el video lleva el aviso “Voz IA”.</p>
+        </div>
       </div>
     </section>
   </main>

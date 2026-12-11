@@ -371,7 +371,14 @@ function updateMeta() {
   $("script-meta").textContent = sc.length ? `· ${sc.length} escenas · ${w} palabras · ≈ ${fmtTime((w / WPM) * 60)}${voiced.length === sc.length && sc.length ? ` (voz real: ${fmtTime(real)})` : ""}` : "";
   $("voice-status").textContent = sc.length ? `${voiced.length} de ${sc.length} escenas con audio.` : "";
   $("voice-bar").style.width = sc.length ? `${(voiced.length / sc.length) * 100}%` : "0";
-  $("card-preview").hidden = !(sc.length && voiced.length === sc.length);
+  // El paso 4 se ve siempre que haya guion; si faltan audios, ofrece producir sin voz.
+  const missing = sc.length - voiced.length;
+  $("card-preview").hidden = !sc.length;
+  $("preview-ready").hidden = missing > 0;
+  $("preview-missing").hidden = missing === 0;
+  $("preview-missing-text").textContent = missing === sc.length
+    ? "Todavía ninguna escena tiene audio. Para producir el video sin voz, el texto saldrá como subtítulos al ritmo de lectura:"
+    : `Faltan ${missing} de ${sc.length} escenas con audio. Las que faltan pueden quedar como solo texto:`;
 }
 
 // ── Voz ────────────────────────────────────────────────────────────
@@ -400,7 +407,7 @@ async function voiceFor(sc) {
   const buf = await decode(blob);
   setAudio(sc, blob, "ai", buf.duration);
 }
-$("btn-silent").addEventListener("click", async () => {
+async function fillSilent() {
   if (busy || !project) return;
   const pending = allScenes().filter((s) => !s.audio);
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen audio.");
@@ -408,7 +415,11 @@ $("btn-silent").addEventListener("click", async () => {
   await saveProject(project);
   renderScript();
   setStatus("voice-status", `${pending.length} escena(s) quedaron como solo texto. Agrega música de fondo en el paso 1 si quieres.`);
-});
+  await preparePreview();
+  $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("btn-silent").addEventListener("click", fillSilent);
+$("btn-silent-2").addEventListener("click", fillSilent);
 function markAllStale() {
   // Cambiar voz o estilo no borra el audio existente; solo avisa.
   setStatus("voice-status", "Cambiaste la voz: usa ↻ en cada escena o “Regenerar toda la voz”.");
@@ -445,6 +456,7 @@ $("btn-voice").addEventListener("click", async () => {
     $("btn-voice").textContent = "Generar voz";
     renderScript();
     if (!failed) setStatus("voice-status", "Voz lista.");
+    else alertStatus("voice-status", `${$("voice-status").textContent} — La voz IA no funcionó. Usa 🎙 grabar, 📁 subir audio o “Completar con solo texto”.`);
     if (!$("card-preview").hidden) await preparePreview();
   });
 });
