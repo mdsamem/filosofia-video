@@ -13,7 +13,7 @@
   <header class="topbar">
     <div class="brand"><span class="logo">φ</span> Filosofía en Video</div>
     <div class="top-actions">
-      <button id="btn-new" class="btn ghost" type="button">+ Nuevo video</button>
+      <button id="btn-new" class="btn ghost" type="button">+ Nuevo<span class="hide-sm"> video</span></button>
       <button id="btn-logout" class="btn ghost" type="button" hidden>Salir</button>
     </div>
   </header>
@@ -66,11 +66,9 @@
           <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
           <label class="field" id="field-voice"><span>Voz IA del narrador</span><select id="in-voice"></select></label>
         </div>
-        <details class="advanced">
-          <summary>Música de fondo</summary>
+        <details class="advanced" id="advanced-voice">
+          <summary>Opciones avanzadas de voz IA</summary>
           <label class="field" id="field-instructions"><span>Instrucciones de estilo para la voz (solo OpenAI)</span><textarea id="in-instructions" rows="3"></textarea></label>
-          <label class="field"><span>Música de fondo (opcional, MP3 o WAV propio; se repite a volumen bajo)</span><input id="in-music" type="file" accept="audio/*" /></label>
-          <p id="music-name" class="muted small"></p>
         </details>
         <div class="row">
           <button id="btn-script" class="btn primary" type="button">Generar guion con Claude</button>
@@ -135,6 +133,42 @@
             <button id="btn-silent-2" class="btn primary" type="button">Producir sin voz (solo texto y música)</button>
           </div>
           <p class="muted small">O vuelve al paso 3 y graba tu voz 🎙 o sube un audio 📁 en las escenas que faltan.</p>
+        </div>
+        <div class="extras">
+          <div class="extra">
+            <h3>🎵 Música de fondo <span class="muted small">gratis, original y sin derechos de autor</span></h3>
+            <div id="music-options" class="music-grid"></div>
+            <div class="row">
+              <label class="btn tiny" for="in-music">📁 Usar mi propia música</label>
+              <input id="in-music" type="file" accept="audio/*" hidden />
+              <span id="music-name" class="muted small"></span>
+            </div>
+            <label class="field slim"><span>Volumen de la música: <b id="music-vol-label">bajo</b></span><input id="in-music-vol" type="range" min="0.03" max="0.3" step="0.01" value="0.12" /></label>
+          </div>
+          <div class="extra">
+            <h3>🎬 Intro y despedida <span class="muted small">tus propios videos; se guardan y se usan en todos tus videos</span></h3>
+            <div class="clip-grid">
+              <div class="clip" id="clip-intro">
+                <div class="clip-head"><b>Intro</b> <span class="muted small clip-info">Sin intro</span></div>
+                <video class="clip-video" controls playsinline preload="metadata" hidden></video>
+                <div class="row">
+                  <label class="btn tiny">📁 Subir intro<input class="clip-file" type="file" accept="video/*" hidden /></label>
+                  <label class="check"><input class="clip-use" type="checkbox" checked /> Usar en este video</label>
+                  <button class="btn tiny clip-del" type="button" hidden>Quitar</button>
+                </div>
+              </div>
+              <div class="clip" id="clip-outro">
+                <div class="clip-head"><b>Despedida</b> <span class="muted small clip-info">Sin despedida</span></div>
+                <video class="clip-video" controls playsinline preload="metadata" hidden></video>
+                <div class="row">
+                  <label class="btn tiny">📁 Subir despedida<input class="clip-file" type="file" accept="video/*" hidden /></label>
+                  <label class="check"><input class="clip-use" type="checkbox" checked /> Usar en este video</label>
+                  <button class="btn tiny clip-del" type="button" hidden>Quitar</button>
+                </div>
+              </div>
+            </div>
+            <p class="muted small">El MP4 final queda así: <b>intro → video generado → despedida</b>. La vista previa muestra solo la parte generada; la intro y la despedida se unen al producir el MP4.</p>
+          </div>
         </div>
         <div id="preview-ready">
         <div class="player">

@@ -78,3 +78,21 @@ export function silentWav(seconds) {
   s(36, "data"); v.setUint32(40, bytes, true);
   return new Blob([v.buffer], { type: "audio/wav" });
 }
+
+/** Une audio de intro + mezcla principal + despedida en una sola pista. */
+export async function assemble(main, intro, outro) {
+  const iDur = intro?.duration ?? 0, oDur = outro?.duration ?? 0;
+  const length = Math.ceil((iDur + main.duration + oDur) * SAMPLE_RATE);
+  const off = new OfflineAudioContext(2, length, SAMPLE_RATE);
+  const put = (buf, at) => {
+    if (!buf) return;
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start(at);
+  };
+  put(intro?.audio, 0);
+  put(main, iDur);
+  put(outro?.audio, iDur + main.duration);
+  return off.startRendering();
+}

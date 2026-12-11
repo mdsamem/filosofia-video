@@ -30,10 +30,12 @@ async function pickAudioConfig() {
 }
 
 /**
- * @param {{ tl: any, audio: AudioBuffer, width?: number, height?: number, onProgress?: (p: number) => void, signal?: AbortSignal }} o
+ * intro / outro: videos propios ({ video: HTMLVideoElement, duration }) que van antes y después.
+ * `audio` debe traer ya mezclado el audio completo (intro + video generado + despedida).
+ * @param {{ tl: any, audio: AudioBuffer, intro?: any, outro?: any, width?: number, height?: number, onProgress?: (p: number) => void, signal?: AbortSignal }} o
  * @returns {Promise<Blob>}
  */
-export async function exportMp4({ tl, audio, width = 1280, height = 720, onProgress, signal }) {
+export async function exportMp4({ tl, audio, intro = null, outro = null, width = 1280, height = 720, onProgress, signal }) {
   const vcfg = await pickVideoConfig(width, height);
   const acfg = await pickAudioConfig();
   if (!vcfg || !acfg) throw new Error("Este navegador no puede exportar MP4. Usa Chrome o Edge en computadora.");
@@ -63,7 +65,9 @@ export async function exportMp4({ tl, audio, width = 1280, height = 720, onProgr
 
   const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height) : Object.assign(document.createElement("canvas"), { width, height });
   const ctx = canvas.getContext("2d", { alpha: false });
-  const frames = Math.ceil(tl.total * FPS);
+  const introDur = intro?.duration ?? 0;
+  const mainEnd = introDur + tl.total;
+  const frames = Math.ceil((mainEnd + (outro?.duration ?? 0)) * FPS);
   const sr = audio.sampleRate;
   const block = sr / 10; // 100 ms de audio por bloque
   let audioPos = 0;
@@ -73,7 +77,9 @@ export async function exportMp4({ tl, audio, width = 1280, height = 720, onProgr
     if (signal?.aborted) throw new DOMException("Exportación cancelada", "AbortError");
     if (failure) throw failure;
     const t = f / FPS;
-    drawFrame(ctx, width, height, tl, t);
+    if (t < introDur) await drawClip(ctx, width, height, intro.video, t);
+    else if (t >= mainEnd && outro) await drawClip(ctx, width, height, outro.video, Math.min(t - mainEnd, outro.duration - 0.02));
+    else drawFrame(ctx, width, height, tl, Math.min(t - introDur, tl.total - 0.001));
     const frame = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
     venc.encode(frame, { keyFrame: f % (FPS * 2) === 0 });
     frame.close();
@@ -102,6 +108,24 @@ export async function exportMp4({ tl, audio, width = 1280, height = 720, onProgr
   aenc.close();
   onProgress?.(1);
   return new Blob([writer.finalize()], { type: "video/mp4" });
+}
+
+/** Dibuja el cuadro del video propio en el tiempo t, centrado sobre negro. */
+export async function drawClip(ctx, W, H, video, t) {
+  if (Math.abs(video.currentTime - t) > 0.001) {
+    await new Promise((resolve) => {
+      const done = () => { clearTimeout(to); video.removeEventListener("seeked", done); resolve(); };
+      const to = setTimeout(done, 1500);
+      video.addEventListener("seeked", done);
+      video.currentTime = t;
+    });
+  }
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+  const vw = video.videoWidth || W, vh = video.videoHeight || H;
+  const k = Math.min(W / vw, H / vh);
+  const w = vw * k, h = vh * k;
+  ctx.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
 }
 
 const toU8 = (d) => (d instanceof Uint8Array ? d : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d));

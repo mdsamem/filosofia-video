@@ -1,12 +1,13 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
 import { getConfig, getPassword, makeOutline, makeSection, makeVoice, readPdf, setPassword } from "./api.js";
-import { createPlayer, decode, mix, silentWav } from "./audio.js";
+import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
+import { MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { DEFAULT_VOICE, encodeWav, spanishVoices, speak } from "./localtts.js";
 import { say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, trimSilence } from "./browservoice.js";
 import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
-import { deleteProject, getProject, listProjects, saveProject } from "./store.js";
+import { deleteAsset, deleteProject, getAsset, getProject, listProjects, saveProject, setAsset } from "./store.js";
 import { buildTimeline, fmtTime } from "./timeline.js";
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +37,7 @@ const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
-  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "" };
+  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "contemplativa", musicVolume: 0.12, useIntro: true, useOutro: true };
 }
 
 // ── Acceso ─────────────────────────────────────────────────────────
@@ -83,7 +84,7 @@ $("btn-logout").addEventListener("click", () => {
 
 function fillVoices() {
   // Sin proveedor de voz (solo Claude) se ocultan las opciones de voz IA.
-  $("field-voice").hidden = $("field-instructions").hidden = $("btn-voice").hidden = !config?.tts;
+  $("field-voice").hidden = $("advanced-voice").hidden = $("btn-voice").hidden = !config?.tts;
   const voices = config?.tts === "openai" ? config.voices : config?.tts === "elevenlabs" ? ["elevenlabs"] : [];
   $("in-voice").innerHTML = voices.length
     ? voices.map((v) => `<option value="${v}">${v === "elevenlabs" ? "Voz configurada en ElevenLabs" : esc(VOICE_LABEL[v] ?? v)}</option>`).join("")
@@ -96,7 +97,15 @@ async function refreshList() {
   const list = await listProjects();
   $("project-list").innerHTML = list.length
     ? list
-        .map((p) => `<li><button class="open ${p.id === project?.id ? "active" : ""}" data-id="${p.id}" title="${esc(p.title || "Sin título")}">${esc(p.title || p.argument.slice(0, 40) || "Video nuevo")}</button><button class="btn tiny del" data-id="${p.id}" title="Eliminar">✕</button></li>`)
+        .map((p) => {
+          const scenes = (p.sections ?? []).flatMap((x) => x.scenes ?? []);
+          const voiced = scenes.filter((x) => x.audio).length;
+          const secs = scenes.reduce((a, x) => a + (x.duration || 0), 0);
+          const state = !scenes.length ? "Sin guion" : voiced < scenes.length ? `Guion · ${voiced}/${scenes.length} con audio` : `Listo · ${fmtTime(secs)}`;
+          const date = new Date(p.updatedAt || Date.now()).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+          const title = p.title || p.argument?.slice(0, 60) || "Video nuevo";
+          return `<li class="${p.id === project?.id ? "active" : ""}"><button class="open" data-id="${p.id}" title="${esc(title)}"><span class="p-title">${esc(title)}</span><span class="p-meta">${esc(date)} · ${esc(state)}</span></button><button class="btn tiny del" data-id="${p.id}" title="Eliminar">✕</button></li>`;
+        })
         .join("")
     : `<li class="muted small">Aún no hay videos.</li>`;
 }
@@ -143,7 +152,8 @@ async function openProject(id) {
   $("in-local-voice").value = project.localVoice || DEFAULT_VOICE;
   $("in-deep").value = String(project.deep ?? 0.9);
   updateDeepLabel();
-  $("music-name").textContent = project.musicName ? `Música: ${project.musicName}` : "";
+  renderMusicOptions();
+  renderClips();
   $("in-title").value = project.title;
   $("download").innerHTML = "";
   renderScript();
@@ -166,10 +176,158 @@ $("in-music").addEventListener("change", () => {
   if (f.size > 20 * 1024 * 1024) return alertStatus("export-status", "La música supera 20 MB.");
   project.music = f;
   project.musicName = f.name;
-  $("music-name").textContent = `Música: ${f.name}`;
+  project.musicMode = "file";
+  $("in-music").value = "";
+  renderMusicOptions();
   invalidatePreview();
   persist();
 });
+
+// ── Música de fondo ────────────────────────────────────────────────
+const musicMode = () => project?.musicMode ?? (project?.music ? "file" : "none");
+function renderMusicOptions() {
+  if (!project) return;
+  const mode = musicMode();
+  const opts = [{ id: "none", name: "Sin música", desc: "Solo la voz." }, ...MUSIC_PRESETS];
+  if (project.music) opts.push({ id: "file", name: "Mi música", desc: project.musicName || "Archivo propio" });
+  $("music-options").innerHTML = opts
+    .map((o) => `<div class="music-opt ${o.id === mode ? "active" : ""}" data-id="${o.id}" role="button" tabindex="0"><div><b>${esc(o.name)}</b><span class="muted small">${esc(o.desc)}</span></div>${o.id === "none" ? "" : `<button class="btn tiny music-listen" type="button" data-id="${o.id}" title="Escuchar">▶</button>`}</div>`)
+    .join("");
+  $("music-name").textContent = project.music ? `Archivo: ${project.musicName}` : "";
+  $("in-music-vol").value = String(project.musicVolume ?? 0.12);
+  updateVolLabel();
+}
+function updateVolLabel() {
+  const v = Number($("in-music-vol").value);
+  $("music-vol-label").textContent = v < 0.08 ? "muy bajo" : v < 0.15 ? "bajo" : v < 0.22 ? "medio" : "alto";
+}
+const musicCache = new Map();
+/** Pista de música para una duración (las generadas se guardan en memoria). */
+async function musicBuffer(mode, seconds) {
+  if (mode === "none") return null;
+  if (mode === "file") return project.music ? decode(project.music).catch(() => null) : null;
+  // Las muestras (menos de un minuto) se generan aparte; el video usa el bucle completo.
+  const key = seconds < 60 ? `${mode}:sample` : mode;
+  if (!musicCache.has(key)) musicCache.set(key, renderMusic(mode, seconds < 60 ? seconds : Infinity));
+  return musicCache.get(key);
+}
+let musicSample = null;
+function stopMusicSample() {
+  try { musicSample?.stop(); } catch {}
+  musicSample = null;
+  document.querySelectorAll(".music-listen").forEach((b) => (b.textContent = "▶"));
+}
+$("music-options").addEventListener("click", async (e) => {
+  const listen = e.target.closest(".music-listen");
+  if (listen) {
+    e.stopPropagation();
+    const playing = listen.textContent === "■";
+    stopMusicSample();
+    if (playing) return;
+    listen.textContent = "…";
+    const buf = await musicBuffer(listen.dataset.id, 25);
+    if (!buf) return (listen.textContent = "▶");
+    const ac = new AudioContext();
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const g = ac.createGain();
+    g.gain.value = 1.6;
+    src.connect(g).connect(ac.destination);
+    src.onended = () => { if (musicSample === src) stopMusicSample(); ac.close(); };
+    src.start();
+    musicSample = src;
+    listen.textContent = "■";
+    return;
+  }
+  const opt = e.target.closest(".music-opt");
+  if (!opt || !project) return;
+  project.musicMode = opt.dataset.id;
+  renderMusicOptions();
+  invalidatePreview();
+  persist();
+  if (!$("preview-ready").hidden) preparePreview();
+});
+$("in-music-vol").addEventListener("input", () => {
+  updateVolLabel();
+  if (!project) return;
+  project.musicVolume = Number($("in-music-vol").value);
+  invalidatePreview();
+  persist();
+});
+$("in-music-vol").addEventListener("change", () => { if (!$("preview-ready").hidden) preparePreview(); });
+
+// ── Intro y despedida (videos propios) ─────────────────────────────
+const CLIP_KEYS = { intro: "intro", outro: "outro" };
+const MAX_CLIP_BYTES = 200 * 1024 * 1024;
+const clipUrls = {};
+async function renderClips() {
+  for (const kind of Object.keys(CLIP_KEYS)) {
+    const box = $(`clip-${kind}`);
+    const clip = await getAsset(kind).catch(() => null);
+    const video = box.querySelector(".clip-video");
+    if (clipUrls[kind]) URL.revokeObjectURL(clipUrls[kind]);
+    clipUrls[kind] = clip ? URL.createObjectURL(clip.blob) : null;
+    video.hidden = !clip;
+    if (clip) video.src = clipUrls[kind];
+    else video.removeAttribute("src");
+    box.querySelector(".clip-info").textContent = clip ? `${clip.name} · ${fmtTime(clip.duration)}` : kind === "intro" ? "Sin intro" : "Sin despedida";
+    box.querySelector(".clip-del").hidden = !clip;
+    const use = box.querySelector(".clip-use");
+    use.checked = (kind === "intro" ? project?.useIntro : project?.useOutro) !== false;
+    use.disabled = !clip;
+  }
+}
+/** Carga un video propio y averigua su duración. */
+function loadVideo(blob) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.onloadeddata = () => resolve(v);
+    v.onerror = () => reject(new Error("El navegador no pudo abrir ese video. Usa MP4 (H.264) o WebM."));
+    v.src = URL.createObjectURL(blob);
+  });
+}
+for (const kind of Object.keys(CLIP_KEYS)) {
+  const box = $(`clip-${kind}`);
+  box.querySelector(".clip-file").addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > MAX_CLIP_BYTES) return alertStatus("export-status", "El video supera 200 MB. Usa uno más corto o comprimido.");
+    try {
+      const v = await loadVideo(f);
+      if (!(v.duration > 0) || !isFinite(v.duration)) throw new Error("No se pudo leer la duración del video.");
+      if (v.duration > 120) throw new Error("La intro o despedida debe durar máximo 2 minutos.");
+      await setAsset(kind, { blob: f, name: f.name, duration: v.duration });
+      URL.revokeObjectURL(v.src);
+      await renderClips();
+      setStatus("export-status", `${kind === "intro" ? "Intro" : "Despedida"} guardada: se usará en todos tus videos.`);
+    } catch (err) {
+      alertStatus("export-status", err.message);
+    }
+  });
+  box.querySelector(".clip-del").addEventListener("click", async (e) => {
+    if (!confirmInline(e.currentTarget)) return;
+    await deleteAsset(kind);
+    await renderClips();
+  });
+  box.querySelector(".clip-use").addEventListener("change", (e) => {
+    if (!project) return;
+    project[kind === "intro" ? "useIntro" : "useOutro"] = e.target.checked;
+    persist();
+  });
+}
+/** Intro/despedida listas para exportar: video + audio + duración. */
+async function clipFor(kind) {
+  if ((kind === "intro" ? project.useIntro : project.useOutro) === false) return null;
+  const clip = await getAsset(kind).catch(() => null);
+  if (!clip) return null;
+  const video = await loadVideo(clip.blob);
+  const audio = await decode(clip.blob).catch(() => null); // sin pista de audio → silencio
+  return { video, audio, duration: video.duration };
+}
 
 // ── PDF → argumento ────────────────────────────────────────────────
 $("in-pdf").addEventListener("change", async () => {
@@ -581,7 +739,7 @@ async function fillSilent() {
   for (const sc of pending) setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration));
   await saveProject(project);
   renderScript();
-  setStatus("voice-status", `${pending.length} escena(s) quedaron como solo texto. Agrega música de fondo en el paso 1 si quieres.`);
+  setStatus("voice-status", `${pending.length} escena(s) quedaron como solo texto. Elige la música de fondo en el paso 4.`);
   await preparePreview();
   $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -644,8 +802,9 @@ async function preparePreview() {
   sc.forEach((s, i) => (s.duration = voices[i].duration));
   timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc });
   timeline.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
-  const music = project.music ? await decode(project.music).catch(() => null) : null;
-  mixed = await mix(timeline, voices, music);
+  if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
+  const music = await musicBuffer(musicMode(), timeline.total);
+  mixed = await mix(timeline, voices, music, project.musicVolume ?? 0.12);
   player = createPlayer(mixed);
   $("time").textContent = `0:00 / ${fmtTime(timeline.total)}`;
   drawPreview(0);
@@ -695,9 +854,14 @@ $("btn-export").addEventListener("click", async () => {
   await withBusy(async () => {
     const t0 = performance.now();
     try {
+      setStatus("export-status", "Preparando intro y despedida…");
+      const [intro, outro] = [await clipFor("intro"), await clipFor("outro")];
+      const full = intro || outro ? await assemble(mixed, intro, outro) : mixed;
       const blob = await exportMp4({
         tl: timeline,
-        audio: mixed,
+        audio: full,
+        intro,
+        outro,
         signal: exportAbort.signal,
         onProgress: (p) => {
           $("export-bar").style.width = `${p * 100}%`;

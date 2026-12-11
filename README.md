@@ -18,6 +18,11 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
    - `OPENAI_API_KEY`: para la voz. Debe ser una clave de API real, que empieza con `sk-`.
 3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
 
+## Música, intro y despedida
+
+- **Música de fondo** (paso 4): cinco estilos tranquilos generados en el navegador (Contemplativa, Piano en la niebla, Cosmos, Melancolía, Monasterio). Son originales: no se descargan, no tienen derechos de autor. Se genera un bucle de 1.5 min sin cortes que se repite. También puedes usar tu propio archivo.
+- **Intro y despedida**: sube tus videos (MP4/WebM, máx. 2 min). Se guardan en el navegador y se usan en todos los videos; el MP4 final queda intro → video generado → despedida.
+
 ## Subir PDF
 
 En el paso 1, **📄 Subir PDF** acepta uno o varios PDF (apuntes, hojas de clase, capítulos). El navegador extrae el texto con pdf.js; si el PDF es escaneado (sin texto, hasta 4 MB) se manda tal cual y Claude lo lee como documento. Claude escribe el argumento usando **solo** lo que dice el material y avisa qué partes estaban incompletas. Lo que ya hubieras escrito se usa como enfoque.
