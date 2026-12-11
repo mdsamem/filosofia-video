@@ -1,7 +1,9 @@
 // Voz gratuita que corre en el navegador: Piper (código abierto, ONNX/WebAssembly).
 // No usa claves ni servidor: el modelo de voz (~60–110 MB) se descarga una sola vez
 // desde Hugging Face y queda guardado en el navegador.
-const LIB = "https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1/+esm";
+// Versión fija: 1.0.3 usa onnxruntime-web 1.18.0, que coincide con sus rutas de WebAssembly
+// (con "@1" se resolvía otra combinación y fallaba: "no available backend found").
+const LIB = "https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.3/+esm";
 export const DEFAULT_VOICE = "es_MX-claude-high";
 /** Voces en español conocidas, por si la lista remota no carga. */
 const FALLBACK = ["es_MX-claude-high", "es_MX-ald-medium", "es_ES-davefx-medium", "es_ES-carlfm-x_low", "es_ES-sharvard-medium", "es_AR-daniela-high"];

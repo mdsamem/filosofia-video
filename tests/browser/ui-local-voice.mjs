@@ -10,7 +10,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("Failed to load resource")) errors.push(m.text()); });
-await page.route("https://cdn.jsdelivr.net/npm/@mintplex-labs/**", (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: fake }));
+await page.route("https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.3/**", (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: fake }));
 await page.route("https://fake.local/**", (r) => r.fulfill({ contentType: "audio/mpeg", headers: { "access-control-allow-origin": "*" }, body: mp3 }));
 await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
 await page.route("**/api/**", async (route) => {
