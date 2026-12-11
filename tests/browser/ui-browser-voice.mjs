@@ -2,7 +2,9 @@ import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
 await ctx.addInitScript(() => {
-  // Simula Edge: voces neuronales y audio del sistema compartido.
+  // Simula Edge en Windows: voces neuronales y audio del sistema compartido.
+  Object.defineProperty(navigator, "platform", { get: () => "Win32" });
+  Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "Windows" }) });
   const ac = new AudioContext();
   const dest = ac.createMediaStreamDestination();
   const voices = [

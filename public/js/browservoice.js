@@ -3,6 +3,9 @@
 // El navegador no entrega el audio de estas voces a la página, así que se graba compartiendo
 // el audio (pantalla completa + "Compartir audio del sistema") mientras la voz lee cada escena.
 
+/** Chrome y Edge solo comparten el audio del sistema en Windows y ChromeOS. */
+export const systemAudioPossible = () => !/Mac|iPhone|iPad|Linux|Android/i.test(navigator.userAgentData?.platform || navigator.platform || "") || /CrOS/.test(navigator.userAgent);
+
 export const supported = () => typeof speechSynthesis !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 
 /** Voces en español, primero las neuronales ("Natural"/"Online") y las de México. */
@@ -62,7 +65,10 @@ export async function startCapture() {
   let display;
   try {
     display = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
+      // Sugiere "Toda la pantalla", que es la única opción que trae el audio de las voces.
+      video: { displaySurface: "monitor" },
+      monitorTypeSurfaces: "include",
+      preferCurrentTab: false,
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       systemAudio: "include",
       selfBrowserSurface: "include",
@@ -71,9 +77,16 @@ export async function startCapture() {
     throw new Error("No se dio permiso para compartir. Vuelve a intentarlo y elige “Pantalla completa” con “Compartir audio del sistema”.");
   }
   const audio = display.getAudioTracks();
+  const surface = display.getVideoTracks()[0]?.getSettings?.().displaySurface;
+  if (surface === "browser" || surface === "window") {
+    display.getTracks().forEach((t) => t.stop());
+    throw new Error(surface === "browser"
+      ? "Compartiste solo una pestaña: el audio de las voces del navegador no pasa por ahí. Vuelve a intentarlo, elige la opción “Toda la pantalla” y activa “Compartir también el audio del sistema”."
+      : "Compartiste una ventana: así no se comparte el audio. Vuelve a intentarlo, elige “Toda la pantalla” y activa “Compartir también el audio del sistema”.");
+  }
   if (!audio.length) {
     display.getTracks().forEach((t) => t.stop());
-    throw new Error("No se compartió el audio. Elige “Pantalla completa” (o esta pestaña) y activa “Compartir audio del sistema / de la pestaña”.");
+    throw new Error("No se compartió el audio. Al elegir “Toda la pantalla”, activa el interruptor “Compartir también el audio del sistema” (abajo a la izquierda del cuadro).");
   }
   const stream = new MediaStream(audio);
   const stop = () => display.getTracks().forEach((t) => t.stop());
@@ -98,11 +111,19 @@ export async function startCapture() {
 }
 
 /** Recorta silencio al inicio y al final (el audio grabado trae márgenes). */
-export function trimSilence(buf, threshold = 0.01) {
+export function trimSilence(buf, threshold = 0.004) {
   const ch = buf.getChannelData(0);
   let a = 0, b = ch.length - 1;
   while (a < b && Math.abs(ch[a]) < threshold) a++;
   while (b > a && Math.abs(ch[b]) < threshold) b--;
   const pad = Math.floor(buf.sampleRate * 0.08);
   return [Math.max(0, a - pad), Math.min(ch.length, b + pad)];
+}
+
+/** Nivel medio de la grabación (para saber si de verdad se oyó algo). */
+export function loudness(buf) {
+  const d = buf.getChannelData(0);
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 8) sum += d[i] * d[i];
+  return Math.sqrt(sum / Math.max(1, d.length / 8));
 }

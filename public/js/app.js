@@ -4,7 +4,7 @@ import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
 import { LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { DEFAULT_VOICE, encodeWav, spanishVoices, speak } from "./localtts.js";
-import { say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, trimSilence } from "./browservoice.js";
+import { loudness, say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, systemAudioPossible, trimSilence } from "./browservoice.js";
 import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteAsset, deleteProject, getAsset, getProject, listProjects, saveProject, setAsset } from "./store.js";
@@ -827,6 +827,10 @@ async function fillBrowserVoices() {
   }
   sel.innerHTML = browserVoices.map((v) => `<option value="${esc(v.id)}">${v.natural ? "⭐ " : ""}${esc(v.name)} (${esc(v.lang)})</option>`).join("");
   if (project?.browserVoice && browserVoices.some((v) => v.id === project.browserVoice)) sel.value = project.browserVoice;
+  if (!systemAudioPossible()) {
+    $("browser-voice-hint").textContent = "⚠ En esta computadora (Mac/Linux) el navegador no puede grabar el audio del sistema. Usa las voces de Microsoft o la voz gratis.";
+    return;
+  }
   const naturals = browserVoices.filter((v) => v.natural).length;
   $("browser-voice-hint").textContent = naturals
     ? `${naturals} voz(es) natural(es) ⭐ disponibles.`
@@ -850,10 +854,16 @@ $("btn-try-browser").addEventListener("click", async () => {
   }
 });
 /** Recorta el silencio de la grabación y la guarda como WAV. */
+const SILENT_MSG = "La grabación quedó en silencio. Revisa: 1) que elegiste “Toda la pantalla” y activaste “Compartir también el audio del sistema”; 2) que el volumen de la computadora esté encendido (no en silencio), porque se graba lo que suena en las bocinas.";
 async function trimmedWav(blob) {
-  const buf = await decode(blob);
+  let buf;
+  try {
+    buf = await decode(blob);
+  } catch {
+    throw new Error(SILENT_MSG); // grabación vacía: no llegó ningún sonido
+  }
   const [a, b] = trimSilence(buf);
-  if (b - a < buf.sampleRate * 0.3) throw new Error("La grabación quedó en silencio: al compartir, activa “Compartir audio del sistema”.");
+  if (b - a < buf.sampleRate * 0.3 || loudness(buf) < 0.0015) throw new Error(SILENT_MSG);
   const ctx = new OfflineAudioContext(1, b - a, buf.sampleRate);
   const out = ctx.createBuffer(1, b - a, buf.sampleRate);
   out.copyToChannel(buf.getChannelData(0).subarray(a, b), 0);
@@ -863,13 +873,14 @@ $("btn-browser-voice").addEventListener("click", async () => {
   if (busy || !project) return;
   const voice = pickedBrowserVoice();
   if (!voice) return alertStatus("voice-status", "Elige una voz del navegador.");
+  if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa las voces de Microsoft (recuadro 🎤) o la voz gratis (🗣).");
   const pending = allScenes().filter((s) => !s.audio || ["silent", "local", "browser"].includes(kindOf(s)));
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const deep = Number($("in-deep").value);
   await withBusy(async () => {
     let cap, done = 0, msg = null, failed = false;
     try {
-      setStatus("voice-status", "Elige “Pantalla completa” y activa “Compartir audio del sistema”…");
+      setStatus("voice-status", "En el cuadro que se abre: elige “Toda la pantalla”, activa “Compartir también el audio del sistema” y da “Compartir”. Sube el volumen: la voz se oirá mientras graba.");
       cap = await startCapture();
       for (const sc of pending) {
         if (!cap.active()) throw new Error("Se dejó de compartir el audio.");
