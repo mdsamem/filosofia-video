@@ -75,7 +75,6 @@
             </select>
           </label>
           <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
-          <label class="field" id="field-voice"><span>Voz IA del narrador</span><select id="in-voice"></select></label>
         </div>
         <details class="advanced" id="advanced-voice">
           <summary>Opciones avanzadas de voz IA</summary>
@@ -108,6 +107,18 @@
       <!-- 3. Voz -->
       <div class="card" id="card-voice" hidden>
         <h2><span class="step">3</span> Voz</h2>
+        <div class="local-voice server-voice" id="server-voice-box" hidden>
+          <p><b>🎤 Voces de Microsoft (las de TikTok y narraciones en línea):</b> voces neuronales en español de México, España, Argentina, Colombia y más. Se generan en el servidor: rápido y sin compartir pantalla.</p>
+          <div class="grid3">
+            <label class="field" id="field-voice"><span>Voz</span><select id="in-voice"></select></label>
+            <div class="field"><span>Tono</span><span class="muted small">Usa el control “Tono” de abajo (más grave y pausada).</span></div>
+            <div class="field"><span>&nbsp;</span><button id="btn-voice" class="btn primary" type="button">🎤 Generar voz</button></div>
+          </div>
+          <div class="row" style="margin-top:0">
+            <button id="btn-try-server" class="btn tiny" type="button">▶ Probar voz</button>
+            <span id="server-voice-hint" class="muted small"></span>
+          </div>
+        </div>
         <div class="local-voice">
           <p><b>🗣 Voz gratis (sin claves):</b> una voz sintética en español que se genera en tu propia computadora. La primera vez descarga la voz (60–110 MB, una sola vez); después es instantánea. Usa Chrome o Edge en computadora.</p>
           <div class="grid3">
@@ -140,7 +151,6 @@
         </ul>
         <div class="row">
           <button id="btn-silent" class="btn" type="button">Completar con solo texto</button>
-          <button id="btn-voice" class="btn" type="button" hidden>Generar voz IA</button>
           <span id="voice-status" class="muted small"></span>
         </div>
         <div class="progress"><div id="voice-bar"></div></div>

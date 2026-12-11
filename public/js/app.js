@@ -1,7 +1,7 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
 import { getConfig, getPassword, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
 import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
-import { MUSIC_PRESETS, renderMusic } from "./music.js";
+import { LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { DEFAULT_VOICE, encodeWav, spanishVoices, speak } from "./localtts.js";
 import { say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, trimSilence } from "./browservoice.js";
@@ -37,7 +37,7 @@ const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
-  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "contemplativa", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60 };
+  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "piano", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60 };
 }
 
 // ── Acceso ─────────────────────────────────────────────────────────
@@ -83,14 +83,31 @@ $("btn-logout").addEventListener("click", () => {
 });
 
 function fillVoices() {
-  // Sin proveedor de voz (solo Claude) se ocultan las opciones de voz IA.
-  $("field-voice").hidden = $("advanced-voice").hidden = $("btn-voice").hidden = !config?.tts;
-  const voices = config?.tts === "openai" ? config.voices : config?.tts === "elevenlabs" ? ["elevenlabs"] : [];
-  $("in-voice").innerHTML = voices.length
-    ? voices.map((v) => `<option value="${v}">${v === "elevenlabs" ? "Voz configurada en ElevenLabs" : esc(VOICE_LABEL[v] ?? v)}</option>`).join("")
-    : `<option value="">(sin proveedor de voz)</option>`;
+  // Sin proveedor de voz en el servidor se oculta el recuadro de voces de servidor.
+  $("server-voice-box").hidden = !config?.tts;
+  $("advanced-voice").hidden = config?.tts !== "openai";
+  const azure = config?.tts === "azure";
+  $("server-voice-box").querySelector("p b").textContent = azure ? "🎤 Voces de Microsoft (las de TikTok y narraciones en línea):" : `🎤 Voz IA (${config?.tts === "openai" ? "OpenAI" : "ElevenLabs"}):`;
+  const voices = azure ? config.voices.map((v) => [v.id, v.label]) : config?.tts === "openai" ? config.voices.map((v) => [v, VOICE_LABEL[v] ?? v]) : config?.tts === "elevenlabs" ? [["elevenlabs", "Voz configurada en ElevenLabs"]] : [];
+  $("in-voice").innerHTML = voices.length ? voices.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("") : `<option value="">(no se cargaron las voces)</option>`;
+  $("server-voice-hint").textContent = config?.voiceError ? `⚠ ${config.voiceError}` : azure ? `${voices.length} voces en español disponibles.` : "";
   $("in-instructions").disabled = config?.tts !== "openai";
 }
+$("btn-try-server").addEventListener("click", async () => {
+  if (busy) return;
+  await withBusy(async () => {
+    try {
+      setStatus("voice-status", "Generando muestra…");
+      const blob = await makeVoice("Desde los griegos, la filosofía comienza con el asombro. ¿Por qué hay algo, y no más bien nada?", $("in-voice").value, project?.instructions, Number($("in-deep").value));
+      tryAudio?.pause();
+      tryAudio = new Audio(URL.createObjectURL(blob));
+      await tryAudio.play();
+      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz”.");
+    } catch (e) {
+      alertStatus("voice-status", e.message);
+    }
+  });
+});
 
 // ── Proyectos ──────────────────────────────────────────────────────
 async function refreshList() {
@@ -185,7 +202,10 @@ $("in-music").addEventListener("change", () => {
 });
 
 // ── Música de fondo ────────────────────────────────────────────────
-const musicMode = () => project?.musicMode ?? (project?.music ? "file" : "none");
+const musicMode = () => {
+  const m = project?.musicMode ?? (project?.music ? "file" : "none");
+  return LEGACY_MUSIC[m] ?? m;
+};
 function renderMusicOptions() {
   if (!project) return;
   const mode = musicMode();
@@ -418,7 +438,7 @@ $("btn-make-short").addEventListener("click", async () => {
     parentId: parent.id,
     argument: `Resumen en short del video “${parent.title || "sin título"}”.\n\n${parent.argument}`.slice(0, 8000),
     channel: parent.channel,
-    musicMode: parent.musicMode ?? "contemplativa",
+    musicMode: parent.musicMode ?? "piano",
     music: parent.music ?? null,
     musicName: parent.musicName ?? "",
     musicVolume: parent.musicVolume ?? 0.12,
@@ -682,7 +702,7 @@ async function useAudio(sc, blob, kind) {
   setStatus("voice-status", kind === "mic" ? "Grabación guardada." : "Audio guardado.");
 }
 async function voiceFor(sc) {
-  const blob = await retry(() => makeVoice(sc.narration, project.voice, project.instructions));
+  const blob = await retry(() => makeVoice(sc.narration, project.voice, project.instructions, project.deep ?? 0.9));
   const buf = await decode(blob);
   setAudio(sc, blob, "ai", buf.duration);
 }
@@ -869,8 +889,12 @@ function markAllStale() {
 $("btn-voice").addEventListener("click", async () => {
   if (busy || !project) return;
   const all = $("btn-voice").dataset.all === "1";
-  const pending = allScenes().filter((s) => all || !s.audio);
+  // Reemplaza escenas sin audio y las de otras voces sintéticas; respeta tu voz y tus audios.
+  const pending = allScenes().filter((s) => all || !s.audio || ["silent", "local", "browser"].includes(kindOf(s)));
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen voz.");
+  // El nivel gratuito de Microsoft admite ~20 peticiones por minuto: una a la vez, cada 3.2 s.
+  const azure = config?.tts === "azure";
+  let last = 0;
   await withBusy(async () => {
     let done = 0, failed = 0;
     const queue = [...pending];
@@ -878,6 +902,10 @@ $("btn-voice").addEventListener("click", async () => {
       while (queue.length) {
         const sc = queue.shift();
         try {
+          if (azure) {
+            await new Promise((r) => setTimeout(r, Math.max(0, last + 3200 - Date.now())));
+            last = Date.now();
+          }
           await voiceFor(sc);
         } catch (e) {
           failed++;
@@ -889,10 +917,10 @@ $("btn-voice").addEventListener("click", async () => {
         setStatus("voice-status", `Generando voz… ${done} de ${pending.length}`);
       }
     };
-    await Promise.all([worker(), worker()]);
+    await Promise.all(azure ? [worker()] : [worker(), worker()]);
     await saveProject(project);
     delete $("btn-voice").dataset.all;
-    $("btn-voice").textContent = "Generar voz";
+    $("btn-voice").textContent = "🎤 Generar voz";
     renderScript();
     if (!failed) setStatus("voice-status", "Voz lista.");
     else alertStatus("voice-status", `${$("voice-status").textContent} — La voz IA no funcionó. Usa 🎙 grabar, 📁 subir audio o “Completar con solo texto”.`);
@@ -1023,7 +1051,13 @@ async function retry(fn, tries = 2) {
     try {
       return await fn();
     } catch (e) {
-      if (i >= tries || e.status === 401 || e.status === 400 || e.status === 422) throw e;
+      // 429: límite por minuto (Microsoft gratis): espera y vuelve a intentar hasta 5 veces.
+      if (e.status === 429 && i < 5) {
+        setStatus("voice-status", `Microsoft pidió una pausa (límite gratuito por minuto). Reintentando en 20 s…`);
+        await new Promise((r) => setTimeout(r, 20000));
+        continue;
+      }
+      if (i >= tries || e.status === 401 || e.status === 400 || e.status === 422 || e.status === 429) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
     }
   }

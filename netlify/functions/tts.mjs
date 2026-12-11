@@ -8,7 +8,7 @@ export default async (req) => {
   if (denied) return denied;
   const body = await readJson(req);
   try {
-    const { provider, audio } = await synthesize({ text: body?.text, voice: body?.voice, instructions: body?.instructions });
+    const { provider, audio } = await synthesize({ text: body?.text, voice: body?.voice, instructions: body?.instructions, deep: body?.deep });
     return new Response(audio, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store", "x-tts-provider": provider } });
   } catch (e) {
     return fail(e instanceof AiError ? e.status : 500, e.message || "Error inesperado.");

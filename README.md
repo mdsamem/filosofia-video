@@ -3,7 +3,8 @@
 Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
 
 1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
-2. **Voz (sin clave extra).** 🗣 **Voz gratis en el navegador** con Piper (código abierto; voces en español como `es_MX-claude-high`): el modelo se descarga una sola vez de Hugging Face y la voz se genera en tu computadora, con control de tono para una voz más grave y pausada. ⭐ **Voces naturales del navegador** (Microsoft Edge: Jorge, Dalia… neuronales y gratuitas), grabadas compartiendo el audio del sistema mientras leen cada escena. Además: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional — voz IA:** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
+2. **🎤 Voces de Microsoft (recomendado, gratis):** con `AZURE_SPEECH_KEY` y `AZURE_SPEECH_REGION` (nivel gratuito F0 de Azure Speech: 0.5 millones de caracteres al mes, unos 50 videos de 10 min) aparecen todas las voces neuronales en español (México, España, Argentina, Colombia…). La app va a una petición cada 3.2 s y espera sola si Microsoft pide pausa.
+3. **Voz (sin clave extra).** 🗣 **Voz gratis en el navegador** con Piper (código abierto; voces en español como `es_MX-claude-high`): el modelo se descarga una sola vez de Hugging Face y la voz se genera en tu computadora, con control de tono para una voz más grave y pausada. ⭐ **Voces naturales del navegador** (Microsoft Edge: Jorge, Dalia… neuronales y gratuitas), grabadas compartiendo el audio del sistema mientras leen cada escena. Además: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional — voz IA:** Se genera con ElevenLabs (recomendado; tiene prioridad) o con OpenAI (`gpt-4o-mini-tts`, se retira el 6 de enero de 2027).
 3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
 4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
 
@@ -26,7 +27,7 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
 
 ## Música, intro y despedida
 
-- **Música de fondo** (paso 4): cinco estilos tranquilos generados en el navegador (Contemplativa, Piano en la niebla, Cosmos, Melancolía, Monasterio). Son originales: no se descargan, no tienen derechos de autor. Se genera un bucle de 1.5 min sin cortes que se repite. También puedes usar tu propio archivo.
+- **Música de fondo** (paso 4): cinco estilos de piano generados en el navegador (Piano en la niebla, Piano nocturno, Piano y lluvia, Vals lento, Piano melancólico). Son originales: no se descargan, no tienen derechos de autor. Se genera un bucle de 1.5 min sin cortes que se repite. También puedes usar tu propio archivo.
 - **Intro y despedida**: sube tus videos (MP4/WebM, máx. 2 min). Se guardan en el navegador y se usan en todos los videos; el MP4 final queda intro → video generado → despedida.
 
 ## Subir PDF
