@@ -15,8 +15,11 @@ export async function supportsExport() {
 }
 
 async function pickVideoConfig(width, height) {
-  for (const codec of ["avc1.42001f", "avc1.4d401f", "avc1.640028"]) {
-    const cfg = { codec, width, height, bitrate: 3_000_000, framerate: FPS, avc: { format: "avc" } };
+  // 1080×1920 (vertical) necesita nivel H.264 4.0; 1280×720 cabe en 3.1.
+  const big = width * height > 921_600;
+  const codecs = big ? ["avc1.640028", "avc1.4d0028", "avc1.420028"] : ["avc1.42001f", "avc1.4d401f", "avc1.640028"];
+  for (const codec of codecs) {
+    const cfg = { codec, width, height, bitrate: big ? 6_000_000 : 3_000_000, framerate: FPS, avc: { format: "avc" } };
     try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch {}
   }
   return null;

@@ -79,7 +79,9 @@ function background(ctx, W, H, mood, seed, t, alpha) {
 
 /** Dibuja el instante t (segundos) de la línea de tiempo. */
 export function drawFrame(ctx, W, H, tl, t) {
-  const s = H / 720; // escala respecto a 720p
+  // Escala respecto a 720p (horizontal) o 720 de ancho (vertical 9:16).
+  const portrait = H > W;
+  const s = Math.min(W, H) / 720;
   ctx.clearRect(0, 0, W, H);
   const i = Math.max(0, sceneAt(tl, Math.min(t, tl.outroStart - 0.001)));
   const scene = tl.scenes[i];
@@ -97,39 +99,41 @@ export function drawFrame(ctx, W, H, tl, t) {
     // Palabra clave: aparece con fundido y un leve ascenso.
     const k = ease((t - scene.start - 0.15) / 0.7);
     const out = ease((scene.end - t) / 0.4);
-    const titleCard = t < TITLE_SEC;
+    const titleCard = t < (tl.titleSec ?? TITLE_SEC);
     if (scene.onScreenText && !titleCard) {
       ctx.globalAlpha = k * out;
       ctx.fillStyle = "#ffffff";
-      ctx.font = `600 ${Math.round(64 * s)}px ${FONTS.title}`;
+      ctx.font = `600 ${Math.round((portrait ? 78 : 64) * s)}px ${FONTS.title}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.shadowColor = "rgba(0,0,0,0.45)";
       ctx.shadowBlur = 24 * s;
-      const lines = wrap(ctx, scene.onScreenText, W * 0.78);
-      const lh = 76 * s;
-      const y0 = H * 0.42 - ((lines.length - 1) * lh) / 2 + (1 - k) * 18 * s;
+      const lines = wrap(ctx, scene.onScreenText, W * (portrait ? 0.86 : 0.78));
+      const lh = (portrait ? 92 : 76) * s;
+      const y0 = H * (portrait ? 0.38 : 0.42) - ((lines.length - 1) * lh) / 2 + (1 - k) * 18 * s;
       lines.forEach((l, j) => ctx.fillText(l, W / 2, y0 + j * lh));
       ctx.shadowBlur = 0;
       ctx.fillStyle = p.accent;
       ctx.fillRect(W / 2 - 36 * s * k, y0 + (lines.length - 1) * lh + 52 * s, 72 * s * k, 3 * s);
       ctx.globalAlpha = 1;
     }
-    if (titleCard) drawTitle(ctx, W, H, s, tl.title, t, p);
+    if (titleCard) drawTitle(ctx, W, H, s, tl.title, t, p, tl.titleSec ?? TITLE_SEC, portrait);
   }
 
   // Subtítulo en recuadro.
   const si = subtitleAt(tl, t);
   if (si >= 0 && !inOutro) {
     const sub = tl.subtitles[si];
-    ctx.font = `600 ${Math.round(30 * s)}px ${FONTS.body}`;
+    const fs = portrait ? 40 : 30;
+    ctx.font = `600 ${Math.round(fs * s)}px ${FONTS.body}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const lines = wrap(ctx, sub.text, W * 0.7);
-    const lh = 40 * s, padX = 22 * s, padY = 12 * s;
+    const lines = wrap(ctx, sub.text, W * (portrait ? 0.82 : 0.7));
+    const lh = (fs + 10) * s, padX = 22 * s, padY = 12 * s;
     const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2;
     const h = lines.length * lh + padY * 2;
-    const x = (W - w) / 2, y = H * 0.86 - h / 2;
+    // En vertical, más arriba: abajo van los botones y textos de TikTok/Reels/Shorts.
+    const x = (W - w) / 2, y = H * (portrait ? 0.66 : 0.86) - h / 2;
     ctx.fillStyle = "rgba(0,0,0,0.62)";
     roundRect(ctx, x, y, w, h, 10 * s);
     ctx.fill();
@@ -137,7 +141,7 @@ export function drawFrame(ctx, W, H, tl, t) {
     lines.forEach((l, j) => ctx.fillText(l, W / 2, y + padY + lh / 2 + j * lh));
   }
 
-  if (inOutro) drawOutro(ctx, W, H, s, tl.channel, t - tl.outroStart, p);
+  if (inOutro) drawOutro(ctx, W, H, s, tl.channel, t - tl.outroStart, p, tl.outroSec ?? OUTRO_SEC, tl.aiVoice !== false);
 
   // Aviso obligatorio solo si hay voz generada con IA.
   if (tl.aiVoice === false) return;
@@ -148,8 +152,8 @@ export function drawFrame(ctx, W, H, tl, t) {
   ctx.fillText("Voz IA", 18 * s, 16 * s);
 }
 
-function drawTitle(ctx, W, H, s, title, t, p) {
-  const a = ease(t / 0.8) * ease((TITLE_SEC - t) / 0.6);
+function drawTitle(ctx, W, H, s, title, t, p, dur = TITLE_SEC, portrait = false) {
+  const a = ease(t / 0.6) * ease((dur - t) / 0.5);
   ctx.globalAlpha = a;
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "center";
@@ -157,9 +161,9 @@ function drawTitle(ctx, W, H, s, title, t, p) {
   ctx.font = `700 ${Math.round(58 * s)}px ${FONTS.title}`;
   ctx.shadowColor = "rgba(0,0,0,0.5)";
   ctx.shadowBlur = 30 * s;
-  const lines = wrap(ctx, title, W * 0.8);
+  const lines = wrap(ctx, title, W * (portrait ? 0.86 : 0.8));
   const lh = 70 * s;
-  const y0 = H * 0.42 - ((lines.length - 1) * lh) / 2;
+  const y0 = H * (portrait ? 0.38 : 0.42) - ((lines.length - 1) * lh) / 2;
   lines.forEach((l, j) => ctx.fillText(l, W / 2, y0 + j * lh));
   ctx.shadowBlur = 0;
   ctx.fillStyle = p.accent;
@@ -167,8 +171,8 @@ function drawTitle(ctx, W, H, s, title, t, p) {
   ctx.globalAlpha = 1;
 }
 
-function drawOutro(ctx, W, H, s, channel, dt, p) {
-  const a = ease(dt / 0.8) * ease((OUTRO_SEC - dt) / 0.8);
+function drawOutro(ctx, W, H, s, channel, dt, p, dur = OUTRO_SEC, aiVoice = true) {
+  const a = ease(dt / 0.6) * ease((dur - dt) / 0.6);
   ctx.globalAlpha = a;
   ctx.fillStyle = "rgba(0,0,0,0.55)";
   ctx.fillRect(0, 0, W, H);
@@ -177,9 +181,11 @@ function drawOutro(ctx, W, H, s, channel, dt, p) {
   ctx.textBaseline = "middle";
   ctx.font = `600 ${Math.round(72 * s)}px ${FONTS.title}`;
   ctx.fillText(channel || "Filosofía", W / 2, H * 0.45);
-  ctx.fillStyle = p.accent;
-  ctx.font = `500 ${Math.round(20 * s)}px ${FONTS.body}`;
-  ctx.fillText("Narración con voz generada por inteligencia artificial", W / 2, H * 0.58);
+  if (aiVoice) {
+    ctx.fillStyle = p.accent;
+    ctx.font = `500 ${Math.round(20 * s)}px ${FONTS.body}`;
+    ctx.fillText("Narración con voz generada por inteligencia artificial", W / 2, H * 0.58);
+  }
   ctx.globalAlpha = 1;
 }
 

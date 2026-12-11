@@ -67,7 +67,9 @@ export function buildTimeline(p) {
     t = end;
   });
   const outroStart = t;
-  return { title: p.title, channel: p.channel, scenes, subtitles, outroStart, total: outroStart + OUTRO_SEC };
+  // Los shorts verticales llevan título y cierre más breves.
+  const titleSec = p.titleSec ?? TITLE_SEC, outroSec = p.outroSec ?? OUTRO_SEC;
+  return { title: p.title, channel: p.channel, scenes, subtitles, outroStart, titleSec, outroSec, total: outroStart + outroSec };
 }
 
 /** Elementos activos en el instante t (búsqueda binaria para vídeos largos). */

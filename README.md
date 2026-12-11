@@ -18,6 +18,12 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
    - `OPENAI_API_KEY`: para la voz. Debe ser una clave de API real, que empieza con `sk-`.
 3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
 
+## Shorts, Reels y TikTok (hasta 1 minuto)
+
+- En el paso 1 elige **Short / Reel / TikTok** (vertical 9:16) y la duración (30 s, 45 s o 1 min): Claude escribe un guion corto con gancho inicial, idea central y cierre, más el texto para publicar con hashtags.
+- Desde un video largo ya escrito: botón **Crear Short** en el paso 2. Crea un proyecto nuevo con el resumen de la idea más poderosa del video.
+- Se exporta en 1080×1920; los subtítulos quedan arriba de la zona de botones de las apps. Si con la voz pasa de 1 minuto, la app avisa.
+
 ## Música, intro y despedida
 
 - **Música de fondo** (paso 4): cinco estilos tranquilos generados en el navegador (Contemplativa, Piano en la niebla, Cosmos, Melancolía, Monasterio). Son originales: no se descargan, no tienen derechos de autor. Se genera un bucle de 1.5 min sin cortes que se repite. También puedes usar tu propio archivo.

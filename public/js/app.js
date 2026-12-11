@@ -1,5 +1,5 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
-import { getConfig, getPassword, makeOutline, makeSection, makeVoice, readPdf, setPassword } from "./api.js";
+import { getConfig, getPassword, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
 import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
 import { MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
@@ -37,7 +37,7 @@ const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
-  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "contemplativa", musicVolume: 0.12, useIntro: true, useOutro: true };
+  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "contemplativa", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60 };
 }
 
 // ── Acceso ─────────────────────────────────────────────────────────
@@ -104,7 +104,7 @@ async function refreshList() {
           const state = !scenes.length ? "Sin guion" : voiced < scenes.length ? `Guion · ${voiced}/${scenes.length} con audio` : `Listo · ${fmtTime(secs)}`;
           const date = new Date(p.updatedAt || Date.now()).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
           const title = p.title || p.argument?.slice(0, 60) || "Video nuevo";
-          return `<li class="${p.id === project?.id ? "active" : ""}"><button class="open" data-id="${p.id}" title="${esc(title)}"><span class="p-title">${esc(title)}</span><span class="p-meta">${esc(date)} · ${esc(state)}</span></button><button class="btn tiny del" data-id="${p.id}" title="Eliminar">✕</button></li>`;
+          return `<li class="${p.id === project?.id ? "active" : ""}"><button class="open" data-id="${p.id}" title="${esc(title)}"><span class="p-title">${p.format === "vertical" ? `<span class="badge">SHORT</span>` : ""}${esc(title)}</span><span class="p-meta">${esc(date)} · ${esc(state)}</span></button><button class="btn tiny del" data-id="${p.id}" title="Eliminar">✕</button></li>`;
         })
         .join("")
     : `<li class="muted small">Aún no hay videos.</li>`;
@@ -152,6 +152,7 @@ async function openProject(id) {
   $("in-local-voice").value = project.localVoice || DEFAULT_VOICE;
   $("in-deep").value = String(project.deep ?? 0.9);
   updateDeepLabel();
+  applyFormat();
   renderMusicOptions();
   renderClips();
   $("in-title").value = project.title;
@@ -329,6 +330,110 @@ async function clipFor(kind) {
   return { video, audio, duration: video.duration };
 }
 
+// ── Formato: video largo o short vertical ──────────────────────────
+const isShort = () => project?.format === "vertical";
+function applyFormat() {
+  const short = isShort();
+  document.querySelectorAll(".fmt").forEach((b) => {
+    b.classList.toggle("active", b.dataset.format === (short ? "vertical" : "horizontal"));
+    b.setAttribute("aria-pressed", String(b.classList.contains("active")));
+  });
+  $("field-short-len").hidden = !short;
+  $("field-minutes").hidden = short;
+  $("in-short-len").value = String(project?.shortSeconds ?? 60);
+  $("btn-script").textContent = short ? "Generar short con Claude" : "Generar guion con Claude";
+  const c = $("preview");
+  [c.width, c.height] = short ? [720, 1280] : [1280, 720];
+  c.closest(".player").classList.toggle("portrait", short);
+}
+document.querySelectorAll(".fmt").forEach((b) =>
+  b.addEventListener("click", () => {
+    if (!project || busy) return;
+    const fmt = b.dataset.format;
+    if (project.format === fmt) return;
+    project.format = fmt;
+    // Las intros horizontales no van en un short (se pueden activar a mano).
+    if (fmt === "vertical") { project.useIntro = false; project.useOutro = false; }
+    applyFormat();
+    renderClips();
+    invalidatePreview();
+    persist();
+    if (timeline === null && !$("preview-ready").hidden) preparePreview();
+  }),
+);
+$("in-short-len").addEventListener("change", () => {
+  if (!project) return;
+  project.shortSeconds = Number($("in-short-len").value);
+  persist();
+});
+$("in-caption").addEventListener("input", () => {
+  if (!project) return;
+  project.caption = $("in-caption").value;
+  persist();
+});
+$("btn-copy-caption").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("in-caption").value);
+    $("btn-copy-caption").textContent = "✓ Copiado";
+  } catch {
+    $("in-caption").select();
+    $("btn-copy-caption").textContent = "Selecciona y copia";
+  }
+  setTimeout(() => ($("btn-copy-caption").textContent = "📋 Copiar"), 2000);
+});
+
+/** Pide a Claude el short y lo pone como guion del proyecto actual. */
+async function generateShort(source, fromVideo) {
+  await withBusy(async () => {
+    try {
+      setStatus("script-status", fromVideo ? "Claude está resumiendo el video en un short…" : "Claude está escribiendo el short…");
+      const r = await makeShort({ source, seconds: project.shortSeconds ?? 60, channel: project.channel, fromVideo });
+      project.title = r.title;
+      $("in-title").value = r.title;
+      project.outline = null;
+      project.sections = [{ heading: `Short de ${fmtTime(r.plan?.seconds ?? 60)}`, scenes: r.scenes.map((x) => ({ ...x, id: uid(), audio: null, duration: 0 })) }];
+      project.caption = [r.caption, r.hashtags.join(" ")].filter(Boolean).join("\n\n");
+      invalidatePreview();
+      renderScript();
+      setStatus("script-status", "Short listo. Revísalo, ponle voz en el paso 3 y prodúcelo en el paso 4.");
+    } catch (e) {
+      alertStatus("script-status", e.message);
+    }
+    await saveProject(project);
+    await refreshList();
+  });
+}
+
+/** Desde un video largo: crea un proyecto nuevo, vertical, con su resumen. */
+$("btn-make-short").addEventListener("click", async () => {
+  if (busy || !project) return;
+  const parent = project;
+  const script = allScenes().map((x) => x.narration).join("\n");
+  if (script.length < 20) return alertStatus("script-status", "Primero genera el guion del video largo.");
+  stopPreview();
+  project = {
+    ...newProject(),
+    format: "vertical",
+    shortSeconds: Number($("in-promo-len").value),
+    parentId: parent.id,
+    argument: `Resumen en short del video “${parent.title || "sin título"}”.\n\n${parent.argument}`.slice(0, 8000),
+    channel: parent.channel,
+    musicMode: parent.musicMode ?? "contemplativa",
+    music: parent.music ?? null,
+    musicName: parent.musicName ?? "",
+    musicVolume: parent.musicVolume ?? 0.12,
+    localVoice: parent.localVoice,
+    browserVoice: parent.browserVoice,
+    deep: parent.deep,
+    useIntro: false,
+    useOutro: false,
+  };
+  await saveProject(project);
+  await openProject(project.id);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  await generateShort(`Título: ${parent.title}\n\n${script}`.slice(0, 40000), true);
+});
+
 // ── PDF → argumento ────────────────────────────────────────────────
 $("in-pdf").addEventListener("change", async () => {
   const files = [...($("in-pdf").files ?? [])];
@@ -369,6 +474,7 @@ $("btn-script").addEventListener("click", async () => {
   const argument = $("in-argument").value.trim();
   if (argument.length < 20) return alertStatus("script-status", "Escribe el argumento (al menos 20 caracteres).");
   if (allScenes().length && !confirmInline($("btn-script"))) return alertStatus("script-status", "Esto reemplaza el guion actual. Pulsa otra vez para confirmar.");
+  if (isShort()) return generateShort(argument, false);
   await withBusy(async () => {
     try {
       setStatus("script-status", "Creando el esquema…");
@@ -412,6 +518,9 @@ async function regenerateSection(i) {
 function renderScript() {
   const has = project && project.sections.length > 0;
   $("card-script").hidden = !has;
+  $("short-promo").hidden = !has || isShort() || !allScenes().length;
+  $("short-caption").hidden = !isShort() || !project?.caption;
+  if (isShort()) $("in-caption").value = project.caption ?? "";
   $("card-voice").hidden = !allScenes().length;
   const root = $("sections");
   root.innerHTML = "";
@@ -534,6 +643,11 @@ function updateMeta() {
   const voiced = sc.filter((s) => s.audio);
   const real = voiced.reduce((a, s) => a + s.duration, 0);
   $("script-meta").textContent = sc.length ? `· ${sc.length} escenas · ${w} palabras · ≈ ${fmtTime((w / WPM) * 60)}${voiced.length === sc.length && sc.length ? ` (voz real: ${fmtTime(real)})` : ""}` : "";
+  // Un short no debe pasar de 1 minuto (con título y cierre).
+  if (isShort() && voiced.length === sc.length && sc.length) {
+    const total = real + sc.length * 0.35 + 3;
+    if (total > 60.5) $("script-meta").textContent += ` · ⚠ dura ${fmtTime(total)}: acorta o borra una escena para que quede en 1 minuto`;
+  }
   $("voice-status").textContent = sc.length ? `${voiced.length} de ${sc.length} escenas con audio.` : "";
   $("voice-bar").style.width = sc.length ? `${(voiced.length / sc.length) * 100}%` : "0";
   // El paso 4 se ve siempre que haya guion; si faltan audios, ofrece producir sin voz.
@@ -800,7 +914,7 @@ async function preparePreview() {
   await document.fonts.ready;
   const voices = await Promise.all(sc.map((s) => decode(s.audio)));
   sc.forEach((s, i) => (s.duration = voices[i].duration));
-  timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc });
+  timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc, ...(isShort() ? { titleSec: 2.2, outroSec: 2.5 } : {}) });
   timeline.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
   if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
   const music = await musicBuffer(musicMode(), timeline.total);
@@ -857,11 +971,14 @@ $("btn-export").addEventListener("click", async () => {
       setStatus("export-status", "Preparando intro y despedida…");
       const [intro, outro] = [await clipFor("intro"), await clipFor("outro")];
       const full = intro || outro ? await assemble(mixed, intro, outro) : mixed;
+      const [width, height] = isShort() ? [1080, 1920] : [1280, 720];
       const blob = await exportMp4({
         tl: timeline,
         audio: full,
         intro,
         outro,
+        width,
+        height,
         signal: exportAbort.signal,
         onProgress: (p) => {
           $("export-bar").style.width = `${p * 100}%`;
@@ -870,7 +987,7 @@ $("btn-export").addEventListener("click", async () => {
           setStatus("export-status", `Exportando… ${Math.round(p * 100)}%${eta ? ` · faltan ≈ ${fmtTime(eta)}` : ""}`);
         },
       });
-      const name = `${slug(project.title || "video-filosofia")}.mp4`;
+      const name = `${slug(project.title || "video-filosofia")}${isShort() ? "-short" : ""}.mp4`;
       const url = URL.createObjectURL(blob);
       $("download").innerHTML = `<a class="download" href="${url}" download="${esc(name)}">⬇ Descargar ${esc(name)} (${(blob.size / 1048576).toFixed(1)} MB)</a>`;
       setStatus("export-status", `Listo en ${fmtTime((performance.now() - t0) / 1000)}.`);

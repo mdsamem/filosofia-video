@@ -126,3 +126,21 @@ a.download { color: var(--accent); font-weight: 600; }
 .check input { width: auto; }
 label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 @media (max-width: 560px) { .hide-sm { display: none; } }
+
+/* Formato: largo horizontal o short vertical */
+.format-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.fmt { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; }
+.fmt > span:last-child { display: grid; }
+.fmt:hover { border-color: #3a4352; }
+.fmt.active { border-color: var(--accent); background: rgba(195, 177, 255, 0.10); }
+.fmt-icon { flex: none; border: 2px solid var(--muted); border-radius: 4px; }
+.fmt-icon.h { width: 34px; height: 20px; }
+.fmt-icon.v { width: 18px; height: 30px; }
+.fmt.active .fmt-icon { border-color: var(--accent); }
+.short-promo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--accent); background: rgba(195, 177, 255, 0.06); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.short-promo > div:first-child { display: grid; gap: 2px; flex: 1; min-width: 220px; }
+.slim-select { width: auto; padding: 7px 10px; }
+.caption-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; background: var(--panel-2); }
+.caption-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.player.portrait canvas { aspect-ratio: 9 / 16; max-height: 72vh; width: auto; max-width: 100%; margin: 0 auto; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: rgba(195, 177, 255, 0.18); color: var(--accent); margin-right: 4px; vertical-align: 1px; }

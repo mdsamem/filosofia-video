@@ -53,8 +53,19 @@
           <span class="muted small">Sube tus apuntes, hojas o capítulos (uno o varios). Claude los lee y escribe aquí el argumento. Si ya escribiste algo arriba, lo usa como enfoque y agrega el resultado debajo.</span>
         </div>
         <p id="pdf-status" class="muted small"></p>
+        <div class="format-pick" role="radiogroup" aria-label="Formato">
+          <button type="button" class="fmt" data-format="horizontal"><span class="fmt-icon h"></span><span><b>Video largo</b><span class="muted small">Horizontal 16:9 · YouTube</span></span></button>
+          <button type="button" class="fmt" data-format="vertical"><span class="fmt-icon v"></span><span><b>Short / Reel / TikTok</b><span class="muted small">Vertical 9:16 · hasta 1 minuto</span></span></button>
+        </div>
         <div class="grid3">
-          <label class="field"><span>Duración</span>
+          <label class="field" id="field-short-len" hidden><span>Duración del short</span>
+            <select id="in-short-len">
+              <option value="30">30 segundos</option>
+              <option value="45">45 segundos</option>
+              <option value="60" selected>1 minuto</option>
+            </select>
+          </label>
+          <label class="field" id="field-minutes"><span>Duración</span>
             <select id="in-minutes">
               <option value="3">3 minutos</option>
               <option value="5">5 minutos</option>
@@ -80,6 +91,17 @@
       <div class="card" id="card-script" hidden>
         <h2><span class="step">2</span> Guion <span id="script-meta" class="muted small"></span></h2>
         <label class="field"><span>Título del video</span><input id="in-title" maxlength="100" /></label>
+        <div id="short-promo" class="short-promo" hidden>
+          <div><b>📱 ¿Quieres un Short de este video?</b><span class="muted small">Claude resume la idea más poderosa en un video vertical para YouTube Shorts, Reels o TikTok, que invite a ver el video completo.</span></div>
+          <div class="row" style="margin-top:0">
+            <select id="in-promo-len" class="slim-select"><option value="30">30 s</option><option value="45">45 s</option><option value="60" selected>1 min</option></select>
+            <button id="btn-make-short" class="btn primary" type="button">Crear Short</button>
+          </div>
+        </div>
+        <div id="short-caption" class="caption-box" hidden>
+          <div class="caption-head"><b>Texto para publicar</b><button id="btn-copy-caption" class="btn tiny" type="button">📋 Copiar</button></div>
+          <textarea id="in-caption" rows="3"></textarea>
+        </div>
         <div id="sections"></div>
       </div>
 
