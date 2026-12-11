@@ -99,10 +99,9 @@ $("btn-try-server").addEventListener("click", async () => {
     try {
       setStatus("voice-status", "Generando muestra…");
       const blob = await makeVoice("Desde los griegos, la filosofía comienza con el asombro. ¿Por qué hay algo, y no más bien nada?", $("in-voice").value, project?.instructions, Number($("in-deep").value));
-      tryAudio?.pause();
-      tryAudio = new Audio(URL.createObjectURL(blob));
-      await tryAudio.play();
-      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz”.");
+      stopAllSounds();
+      playClip(blob, null);
+      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz”. (Para detener, pulsa ■ Detener sonido o Esc.)");
     } catch (e) {
       alertStatus("voice-status", e.message);
     }
@@ -243,7 +242,7 @@ $("music-options").addEventListener("click", async (e) => {
   if (listen) {
     e.stopPropagation();
     const playing = listen.textContent === "■";
-    stopMusicSample();
+    stopAllSounds();
     if (playing) return;
     listen.textContent = "…";
     const buf = await musicBuffer(listen.dataset.id, 25);
@@ -258,6 +257,7 @@ $("music-options").addEventListener("click", async (e) => {
     src.start();
     musicSample = src;
     listen.textContent = "■";
+    $("btn-stop-sound").hidden = false;
     return;
   }
   const opt = e.target.closest(".music-opt");
@@ -586,9 +586,10 @@ function sceneEl(sc, n, si, ci) {
     updateMeta();
     persist();
   });
-  play.addEventListener("click", async () => {
-    const a = new Audio(URL.createObjectURL(sc.audio));
-    a.play();
+  play.addEventListener("click", () => {
+    if (play.textContent === "■") return stopOtherSounds();
+    stopAllSounds();
+    playClip(sc.audio, play);
   });
   rec.addEventListener("click", async () => {
     if (recorder?.scene === sc) return recorder.stop();
@@ -733,17 +734,46 @@ $("in-local-voice").addEventListener("change", () => {
   persist();
 });
 const downloadMsg = (f) => setStatus("voice-status", `Descargando la voz por única vez… ${Math.round(f * 100)} %`);
-let tryAudio;
+// ── Control de todos los sonidos (una sola cosa suena a la vez) ─────
+let clip = null; // { audio, button }
+function playClip(blob, button) {
+  const a = new Audio(URL.createObjectURL(blob));
+  clip = { audio: a, button };
+  if (button) button.textContent = "■";
+  $("btn-stop-sound").hidden = false;
+  const end = () => { if (clip?.audio === a) stopOtherSounds(); };
+  a.onended = end;
+  a.play().catch(end);
+}
+/** Detiene muestras, voces de prueba y audios de escena (no la vista previa). */
+function stopOtherSounds() {
+  if (clip) {
+    clip.audio.pause();
+    URL.revokeObjectURL(clip.audio.src);
+    if (clip.button) clip.button.textContent = "▶";
+    clip = null;
+  }
+  stopMusicSample();
+  try { speechSynthesis.cancel(); } catch {}
+  $("btn-stop-sound").hidden = !player?.playing;
+}
+/** Detiene absolutamente todo, también la vista previa. */
+function stopAllSounds() {
+  if (player?.playing) { player.pause(); cancelAnimationFrame(raf); $("btn-play").textContent = "▶"; }
+  stopOtherSounds();
+  $("btn-stop-sound").hidden = true;
+}
+$("btn-stop-sound").addEventListener("click", stopAllSounds);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") stopAllSounds(); });
 $("btn-try-voice").addEventListener("click", async () => {
   if (busy) return;
   await withBusy(async () => {
     try {
       setStatus("voice-status", "Preparando la voz…");
       const blob = await speak("Desde los griegos, la filosofía comienza con el asombro. Preguntarse por qué hay algo y no más bien nada.", $("in-local-voice").value, Number($("in-deep").value), downloadMsg);
-      tryAudio?.pause();
-      tryAudio = new Audio(URL.createObjectURL(blob));
-      await tryAudio.play();
-      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz gratis”.");
+      stopAllSounds();
+      playClip(blob, null);
+      setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz gratis”. (Para detener, pulsa ■ Detener sonido o Esc.)");
       fillLocalVoices();
     } catch (e) {
       alertStatus("voice-status", e.message);
@@ -810,7 +840,9 @@ $("in-browser-voice").addEventListener("change", () => {
 });
 $("btn-try-browser").addEventListener("click", async () => {
   try {
-    setStatus("voice-status", "Escuchando la voz del navegador…");
+    stopAllSounds();
+    $("btn-stop-sound").hidden = false;
+    setStatus("voice-status", "Escuchando la voz del navegador… (Esc para detener)");
     await say("Desde los griegos, la filosofía comienza con el asombro.", pickedBrowserVoice(), Number($("in-deep").value));
     setStatus("voice-status", "Así suena. Si te gusta, da clic en “Grabar con esta voz”.");
   } catch (e) {
@@ -929,29 +961,47 @@ $("btn-voice").addEventListener("click", async () => {
 });
 
 // ── Vista previa ───────────────────────────────────────────────────
+let previewGen = 0;
 function invalidatePreview() {
   stopPreview();
   timeline = null;
   mixed = null;
+  previewGen++;
 }
-async function preparePreview() {
-  if (timeline && mixed) return true;
-  const sc = allScenes();
-  if (!sc.length || sc.some((s) => !s.audio)) return false;
-  setStatus("export-status", "Preparando audio…");
-  await document.fonts.ready;
-  const voices = await Promise.all(sc.map((s) => decode(s.audio)));
-  sc.forEach((s, i) => (s.duration = voices[i].duration));
-  timeline = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc, ...(isShort() ? { titleSec: 2.2, outroSec: 2.5 } : {}) });
-  timeline.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
-  if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
-  const music = await musicBuffer(musicMode(), timeline.total);
-  mixed = await mix(timeline, voices, music, project.musicVolume ?? 0.12);
-  player = createPlayer(mixed);
-  $("time").textContent = `0:00 / ${fmtTime(timeline.total)}`;
-  drawPreview(0);
-  setStatus("export-status", "");
-  return true;
+let preparing = null, wantPlay = false;
+/** Prepara la vista previa una sola vez aunque se pulse ▶ varias veces mientras carga. */
+function preparePreview() {
+  if (timeline && mixed && player) return Promise.resolve(true);
+  if (!preparing) preparing = buildPreview().finally(() => (preparing = null));
+  return preparing;
+}
+async function buildPreview() {
+  if (timeline && mixed) { if (!player) player = createPlayer(mixed); return true; }
+  // Si algo cambia mientras se prepara (música, volumen, texto…), se vuelve a empezar con lo nuevo.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const my = previewGen;
+    const sc = allScenes();
+    if (!sc.length || sc.some((s) => !s.audio)) return false;
+    setStatus("export-status", "Preparando audio…");
+    await document.fonts.ready;
+    const voices = await Promise.all(sc.map((s) => decode(s.audio)));
+    sc.forEach((s, i) => (s.duration = voices[i].duration));
+    const tl = buildTimeline({ title: project.title || "Sin título", channel: project.channel || "Filosofía", scenes: sc, ...(isShort() ? { titleSec: 2.2, outroSec: 2.5 } : {}) });
+    tl.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
+    if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
+    const music = await musicBuffer(musicMode(), tl.total);
+    const mx = await mix(tl, voices, music, project.musicVolume ?? 0.12);
+    if (my !== previewGen) continue;
+    timeline = tl;
+    mixed = mx;
+    player?.stop();
+    player = createPlayer(mixed);
+    $("time").textContent = `0:00 / ${fmtTime(timeline.total)}`;
+    drawPreview(0);
+    setStatus("export-status", "");
+    return true;
+  }
+  return false;
 }
 function drawPreview(t) {
   const c = $("preview");
@@ -960,7 +1010,8 @@ function drawPreview(t) {
   $("time").textContent = `${fmtTime(t)} / ${fmtTime(timeline.total)}`;
 }
 function loop() {
-  if (!player?.playing) { $("btn-play").textContent = "▶"; return; }
+  if (!player?.playing) { $("btn-play").textContent = "▶"; if (!clip && !musicSample) $("btn-stop-sound").hidden = true; return; }
+  $("btn-stop-sound").hidden = false;
   drawPreview(Math.min(player.time(), timeline.total));
   raf = requestAnimationFrame(loop);
 }
@@ -971,11 +1022,18 @@ function stopPreview() {
   $("btn-play").textContent = "▶";
 }
 $("btn-play").addEventListener("click", async () => {
-  if (!(await preparePreview())) return;
-  if (player.playing) { player.pause(); $("btn-play").textContent = "▶"; return; }
+  if (player?.playing) { player.pause(); cancelAnimationFrame(raf); $("btn-play").textContent = "▶"; return; }
+  if (wantPlay) return; // ya hay un ▶ esperando a que termine de preparar
+  wantPlay = true;
+  $("btn-play").textContent = "…";
+  const ok = await preparePreview().finally(() => (wantPlay = false));
+  $("btn-play").textContent = "▶";
+  if (!ok || !player || player.playing) return;
+  stopOtherSounds();
   const t = player.time() >= timeline.total - 0.05 ? 0 : player.time();
   await player.play(t);
   $("btn-play").textContent = "❚❚";
+  cancelAnimationFrame(raf);
   loop();
 });
 $("seek").addEventListener("input", async () => {
@@ -1064,7 +1122,7 @@ async function retry(fn, tries = 2) {
 }
 async function withBusy(fn) {
   busy = true;
-  document.querySelectorAll("button").forEach((b) => { if (b.id !== "btn-cancel") b.disabled = true; });
+  document.querySelectorAll("button").forEach((b) => { if (b.id !== "btn-cancel" && b.id !== "btn-stop-sound") b.disabled = true; });
   try {
     await fn();
   } finally {
