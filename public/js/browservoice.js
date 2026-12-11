@@ -1,0 +1,108 @@
+// Voces del propio navegador (Web Speech API). En Microsoft Edge incluyen voces neuronales
+// gratuitas de alta calidad ("Microsoft Jorge/Dalia Online (Natural)", etc.).
+// El navegador no entrega el audio de estas voces a la página, así que se graba compartiendo
+// el audio (pantalla completa + "Compartir audio del sistema") mientras la voz lee cada escena.
+
+export const supported = () => typeof speechSynthesis !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
+
+/** Voces en español, primero las neuronales ("Natural"/"Online") y las de México. */
+export async function spanishBrowserVoices() {
+  if (typeof speechSynthesis === "undefined") return [];
+  let list = speechSynthesis.getVoices();
+  if (!list.length) {
+    await new Promise((r) => {
+      const done = () => r();
+      speechSynthesis.addEventListener("voiceschanged", done, { once: true });
+      setTimeout(done, 2500);
+    });
+    list = speechSynthesis.getVoices();
+  }
+  const score = (v) => (/natural/i.test(v.name) ? 0 : /online|neural|google/i.test(v.name) ? 1 : 2) * 10 + (/MX|US|419/i.test(v.lang) ? 0 : 1);
+  return list
+    .filter((v) => /^es([-_]|$)/i.test(v.lang))
+    .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name))
+    .map((v) => ({ id: v.voiceURI || v.name, name: v.name, lang: v.lang, natural: /natural/i.test(v.name), voice: v }));
+}
+
+/** `deep` (0.8–1) baja el tono y la velocidad, como en la voz gratis. */
+const params = (deep) => ({ rate: Math.max(0.6, 0.55 + deep * 0.45), pitch: Math.max(0.5, 1 - (1 - deep) * 2.5) });
+
+function sentences(text) {
+  const parts = String(text).replace(/[*_#>`]/g, "").replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*\s*/g) ?? [];
+  // Agrupa en trozos de hasta ~220 caracteres (algunas voces se cortan con textos muy largos).
+  const out = [];
+  for (const p of parts) {
+    if (out.length && (out.at(-1) + p).length < 220) out[out.length - 1] += p;
+    else out.push(p);
+  }
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+/** Lee el texto en voz alta y espera a que termine. */
+export function say(text, voice, deep = 0.9) {
+  speechSynthesis.cancel();
+  const chunks = sentences(text);
+  const { rate, pitch } = params(deep);
+  return new Promise((resolve, reject) => {
+    if (!chunks.length) return resolve();
+    chunks.forEach((c, i) => {
+      const u = new SpeechSynthesisUtterance(c);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = "es-MX";
+      u.rate = rate;
+      u.pitch = pitch;
+      if (i === chunks.length - 1) u.onend = () => resolve();
+      u.onerror = (e) => (e.error === "interrupted" || e.error === "canceled" ? resolve() : reject(new Error(`La voz del navegador falló (${e.error}).`)));
+      speechSynthesis.speak(u);
+    });
+  });
+}
+
+/** Pide compartir el audio del sistema. Devuelve un objeto para grabar escenas y `stop()`. */
+export async function startCapture() {
+  let display;
+  try {
+    display = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: "include",
+      selfBrowserSurface: "include",
+    });
+  } catch {
+    throw new Error("No se dio permiso para compartir. Vuelve a intentarlo y elige “Pantalla completa” con “Compartir audio del sistema”.");
+  }
+  const audio = display.getAudioTracks();
+  if (!audio.length) {
+    display.getTracks().forEach((t) => t.stop());
+    throw new Error("No se compartió el audio. Elige “Pantalla completa” (o esta pestaña) y activa “Compartir audio del sistema / de la pestaña”.");
+  }
+  const stream = new MediaStream(audio);
+  const stop = () => display.getTracks().forEach((t) => t.stop());
+  /** Graba mientras la voz lee el texto. */
+  async function record(text, voice, deep) {
+    const mr = new MediaRecorder(stream);
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const stopped = new Promise((r) => (mr.onstop = r));
+    mr.start();
+    await new Promise((r) => setTimeout(r, 150));
+    try {
+      await say(text, voice, deep);
+    } finally {
+      await new Promise((r) => setTimeout(r, 350));
+      mr.stop();
+      await stopped;
+    }
+    return new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+  }
+  return { record, stop, active: () => audio[0].readyState === "live" };
+}
+
+/** Recorta silencio al inicio y al final (el audio grabado trae márgenes). */
+export function trimSilence(buf, threshold = 0.01) {
+  const ch = buf.getChannelData(0);
+  let a = 0, b = ch.length - 1;
+  while (a < b && Math.abs(ch[a]) < threshold) a++;
+  while (b > a && Math.abs(ch[b]) < threshold) b--;
+  const pad = Math.floor(buf.sampleRate * 0.08);
+  return [Math.max(0, a - pad), Math.min(ch.length, b + pad)];
+}

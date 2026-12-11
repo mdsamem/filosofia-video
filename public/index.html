@@ -100,6 +100,18 @@
             <span class="muted small">Mueve “Tono” a la izquierda para una voz más grave y pausada, de narrador mayor.</span>
           </div>
         </div>
+        <div class="local-voice" id="browser-voice-box">
+          <p><b>⭐ Voces naturales del navegador (gratis, mejor calidad):</b> Microsoft Edge trae voces neuronales en español (por ejemplo <i>Jorge</i> y <i>Dalia</i> de México). Se graban mientras leen cada escena: el navegador te pedirá compartir — elige <b>Pantalla completa</b> y activa <b>“Compartir audio del sistema”</b>. Tarda lo mismo que dura la narración; no pongas otros sonidos mientras graba.</p>
+          <div class="grid3">
+            <label class="field"><span>Voz del navegador</span><select id="in-browser-voice"><option value="">Cargando voces…</option></select></label>
+            <div class="field"><span>Tono</span><span class="muted small">Usa el mismo control “Tono” de arriba.</span></div>
+            <div class="field"><span>&nbsp;</span><button id="btn-browser-voice" class="btn primary" type="button">⏺ Grabar con esta voz</button></div>
+          </div>
+          <div class="row" style="margin-top:0">
+            <button id="btn-try-browser" class="btn tiny" type="button">▶ Probar voz</button>
+            <span id="browser-voice-hint" class="muted small"></span>
+          </div>
+        </div>
         <p class="muted small">También puedes poner el audio de cada escena a mano (se pueden mezclar):</p>
         <ul class="voice-help muted small">
           <li><b>🎙 Grabar</b>: lee tú la escena con el micrófono (clic para empezar, clic para terminar).</li>

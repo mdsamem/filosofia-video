@@ -6,7 +6,7 @@
 const LIB = "https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.3/+esm";
 export const DEFAULT_VOICE = "es_MX-claude-high";
 /** Voces en español conocidas, por si la lista remota no carga. */
-const FALLBACK = ["es_MX-claude-high", "es_MX-ald-medium", "es_ES-davefx-medium", "es_ES-carlfm-x_low", "es_ES-sharvard-medium", "es_AR-daniela-high"];
+const FALLBACK = ["es_MX-claude-high", "es_MX-ald-medium", "es_ES-davefx-medium", "es_ES-sharvard-medium", "es_ES-carlfm-x_low", "es_ES-mls_10246-low", "es_ES-mls_9972-low"];
 
 let lib;
 async function piper() {
@@ -34,10 +34,12 @@ export async function spanishVoices() {
     /* se usa la lista conocida */
   }
   const region = { es_MX: "México", es_ES: "España", es_AR: "Argentina" };
-  const order = (id) => (id === DEFAULT_VOICE ? 0 : id.startsWith("es_MX") ? 1 : 2);
+  const q = { high: 0, medium: 1, low: 2, x_low: 3 };
+  const order = (id) => (id === DEFAULT_VOICE ? -1 : q[id.split("-")[2]] ?? 4);
   return [...new Set(ids)].sort((a, b) => order(a) - order(b) || a.localeCompare(b)).map((id) => {
-    const [loc, name, q] = id.split("-");
-    return { id, stored: stored.includes(id), label: `${name[0].toUpperCase()}${name.slice(1)} · ${region[loc] ?? loc} · ${q === "high" ? "alta calidad" : q === "medium" ? "calidad media" : "ligera"}` };
+    const [loc, name, qual] = id.split("-");
+    const nice = name.startsWith("mls_") ? `Voz ${name.slice(4)}` : `${name[0].toUpperCase()}${name.slice(1)}`;
+    return { id, stored: stored.includes(id), label: `${nice} · ${region[loc] ?? loc} · ${qual === "high" ? "alta calidad" : qual === "medium" ? "calidad media" : "básica"}` };
   });
 }
 

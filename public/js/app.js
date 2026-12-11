@@ -2,7 +2,8 @@
 import { getConfig, getPassword, makeOutline, makeSection, makeVoice, readPdf, setPassword } from "./api.js";
 import { createPlayer, decode, mix, silentWav } from "./audio.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
-import { DEFAULT_VOICE, spanishVoices, speak } from "./localtts.js";
+import { DEFAULT_VOICE, encodeWav, spanishVoices, speak } from "./localtts.js";
+import { say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, trimSilence } from "./browservoice.js";
 import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteProject, getProject, listProjects, saveProject } from "./store.js";
@@ -28,8 +29,8 @@ const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
 const allScenes = () => (project?.sections ?? []).flatMap((s) => s.scenes);
 /** Origen del audio de una escena. Proyectos viejos sin "kind" tenían voz IA. */
 const kindOf = (sc) => (sc.audio ? sc.audioKind ?? "ai" : null);
-const KIND_LABEL = { ai: "voz IA", local: "voz gratis", mic: "tu voz", file: "audio", silent: "solo texto" };
-const SYNTH = new Set(["ai", "local"]);
+const KIND_LABEL = { ai: "voz IA", local: "voz gratis", browser: "voz natural", mic: "tu voz", file: "audio", silent: "solo texto" };
+const SYNTH = new Set(["ai", "local", "browser"]);
 /** Escena sin voz: dura lo que tarda en leerse el subtítulo. */
 const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
@@ -51,13 +52,13 @@ async function boot() {
   $("btn-logout").hidden = false;
   const warn = [];
   if (!config.script) warn.push("Falta ANTHROPIC_API_KEY en Netlify: no se puede generar el guion.");
-  if (config.ttsDeprecation) warn.push(config.ttsDeprecation);
   const support = await supportsExport();
   if (!support.ok) warn.push(support.reason);
   $("config-warning").hidden = !warn.length;
   $("config-warning").innerHTML = warn.map((w) => `<div>• ${esc(w)}</div>`).join("");
   fillVoices();
   fillLocalVoices();
+  fillBrowserVoices();
   await refreshList();
   const list = await listProjects();
   await openProject(list[0]?.id ?? null);
@@ -484,6 +485,91 @@ $("btn-local-voice").addEventListener("click", async () => {
       await saveProject(project);
       renderScript();
       alertStatus("voice-status", `${e.message} (${done} de ${pending.length} escenas quedaron con voz)`);
+    }
+  });
+});
+
+// ── Voces naturales del navegador (Edge) ───────────────────────────
+let browserVoices = [];
+async function fillBrowserVoices() {
+  if (!browserVoiceSupported()) {
+    $("browser-voice-box").hidden = true;
+    return;
+  }
+  browserVoices = await spanishBrowserVoices();
+  const sel = $("in-browser-voice");
+  if (!browserVoices.length) {
+    sel.innerHTML = `<option value="">No hay voces en español en este navegador</option>`;
+    $("browser-voice-hint").textContent = "Abre la app en Microsoft Edge para tener voces naturales en español.";
+    return;
+  }
+  sel.innerHTML = browserVoices.map((v) => `<option value="${esc(v.id)}">${v.natural ? "⭐ " : ""}${esc(v.name)} (${esc(v.lang)})</option>`).join("");
+  if (project?.browserVoice && browserVoices.some((v) => v.id === project.browserVoice)) sel.value = project.browserVoice;
+  const naturals = browserVoices.filter((v) => v.natural).length;
+  $("browser-voice-hint").textContent = naturals
+    ? `${naturals} voz(es) natural(es) ⭐ disponibles.`
+    : "Aquí no hay voces naturales ⭐; en Microsoft Edge sí las hay (Jorge, Dalia…).";
+}
+const pickedBrowserVoice = () => browserVoices.find((v) => v.id === $("in-browser-voice").value)?.voice ?? null;
+$("in-browser-voice").addEventListener("change", () => {
+  if (!project) return;
+  project.browserVoice = $("in-browser-voice").value;
+  persist();
+});
+$("btn-try-browser").addEventListener("click", async () => {
+  try {
+    setStatus("voice-status", "Escuchando la voz del navegador…");
+    await say("Desde los griegos, la filosofía comienza con el asombro.", pickedBrowserVoice(), Number($("in-deep").value));
+    setStatus("voice-status", "Así suena. Si te gusta, da clic en “Grabar con esta voz”.");
+  } catch (e) {
+    alertStatus("voice-status", e.message);
+  }
+});
+/** Recorta el silencio de la grabación y la guarda como WAV. */
+async function trimmedWav(blob) {
+  const buf = await decode(blob);
+  const [a, b] = trimSilence(buf);
+  if (b - a < buf.sampleRate * 0.3) throw new Error("La grabación quedó en silencio: al compartir, activa “Compartir audio del sistema”.");
+  const ctx = new OfflineAudioContext(1, b - a, buf.sampleRate);
+  const out = ctx.createBuffer(1, b - a, buf.sampleRate);
+  out.copyToChannel(buf.getChannelData(0).subarray(a, b), 0);
+  return { wav: encodeWav(out), duration: (b - a) / buf.sampleRate };
+}
+$("btn-browser-voice").addEventListener("click", async () => {
+  if (busy || !project) return;
+  const voice = pickedBrowserVoice();
+  if (!voice) return alertStatus("voice-status", "Elige una voz del navegador.");
+  const pending = allScenes().filter((s) => !s.audio || ["silent", "local", "browser"].includes(kindOf(s)));
+  if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
+  const deep = Number($("in-deep").value);
+  await withBusy(async () => {
+    let cap, done = 0, msg = null, failed = false;
+    try {
+      setStatus("voice-status", "Elige “Pantalla completa” y activa “Compartir audio del sistema”…");
+      cap = await startCapture();
+      for (const sc of pending) {
+        if (!cap.active()) throw new Error("Se dejó de compartir el audio.");
+        setStatus("voice-status", `Grabando voz natural… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
+        const { wav, duration } = await trimmedWav(await cap.record(sc.narration, voice, deep));
+        setAudio(sc, wav, "browser", duration);
+        done++;
+        $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
+      }
+      msg = `Voz natural lista en ${done} escena(s). Baja al paso 4 para producir el video.`;
+    } catch (e) {
+      failed = true;
+      msg = `${e.message} (${done} de ${pending.length} escenas quedaron con voz)`;
+    } finally {
+      cap?.stop();
+      speechSynthesis.cancel();
+      await saveProject(project);
+      renderScript();
+    }
+    // El mensaje va después de redibujar, para que no lo tape el contador de escenas.
+    (failed ? alertStatus : setStatus)("voice-status", msg);
+    if (done === pending.length) {
+      await preparePreview();
+      $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
 });

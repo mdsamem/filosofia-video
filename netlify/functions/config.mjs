@@ -11,7 +11,6 @@ export default async (req) => {
     model: env("LLM_MODEL") ?? DEFAULT_MODEL,
     tts,
     voices: tts === "openai" ? OPENAI_VOICES : [],
-    ttsDeprecation: tts === "openai" ? "OpenAI retirará gpt-4o-mini-tts el 6 de enero de 2027; después usa ElevenLabs." : null,
   });
 };
 
