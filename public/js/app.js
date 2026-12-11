@@ -93,6 +93,8 @@ function fillVoices() {
   $("in-voice").innerHTML = voices.length ? voices.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("") : `<option value="">(no se cargaron las voces)</option>`;
   $("server-voice-hint").textContent = config?.voiceError ? `⚠ ${config.voiceError}` : azure ? `${voices.length} voces en español disponibles.` : "";
   $("in-instructions").disabled = config?.tts !== "openai";
+  if (project?.voice && voices.some(([id]) => id === project.voice)) $("in-voice").value = project.voice;
+  applyMethod();
 }
 $("btn-try-server").addEventListener("click", async () => {
   if (busy) return;
@@ -110,8 +112,13 @@ $("btn-try-server").addEventListener("click", async () => {
 });
 
 // ── Proyectos ──────────────────────────────────────────────────────
+// En el celular la lista de videos empieza cerrada para no tapar el trabajo.
+if (matchMedia("(max-width: 860px)").matches) $("videos-box").open = false;
+$("videos-box").querySelector("summary").addEventListener("click", (e) => { if (!matchMedia("(max-width: 860px)").matches) e.preventDefault(); });
+
 async function refreshList() {
   const list = await listProjects();
+  $("videos-count").textContent = list.length ? `(${list.length})` : "";
   $("project-list").innerHTML = list.length
     ? list
         .map((p) => {
@@ -135,7 +142,10 @@ $("project-list").addEventListener("click", async (e) => {
     if (project?.id === b.dataset.id) project = null;
     await refreshList();
     if (!project) await openProject(null);
-  } else await openProject(b.dataset.id);
+  } else {
+    await openProject(b.dataset.id);
+    if (matchMedia("(max-width: 860px)").matches) $("videos-box").open = false;
+  }
 });
 // Confirmación en dos clics (sin diálogos del navegador).
 function confirmInline(b) {
@@ -175,6 +185,7 @@ async function openProject(id) {
   $("in-title").value = project.title;
   $("download").innerHTML = "";
   renderScript();
+  applyMethod();
   await refreshList();
 }
 
@@ -185,6 +196,7 @@ for (const [id, key, num] of [["in-argument", "argument"], ["in-minutes", "minut
     project[key] = num ? Number($(id).value) : $(id).value;
     if (key === "voice" || key === "instructions") markAllStale();
     if (key === "title" || key === "channel") invalidatePreview();
+    if (key === "argument" || key === "minutes") updateStepper();
     persist();
   });
 }
@@ -812,6 +824,8 @@ function sceneEl(sc, n, si, ci) {
 }
 
 function updateMeta() {
+  updateGenerateLabel();
+  updateStepper();
   const sc = allScenes();
   const w = sc.reduce((a, s) => a + words(s.narration), 0);
   const voiced = sc.filter((s) => s.audio);
@@ -835,9 +849,10 @@ function updateMeta() {
 }
 
 // ── Voz ────────────────────────────────────────────────────────────
-function setAudio(sc, blob, kind, duration) {
+function setAudio(sc, blob, kind, duration, voiceKey = null) {
   sc.audio = blob;
   sc.audioKind = kind;
+  sc.voiceKey = voiceKey;
   sc.duration = duration;
   invalidatePreview();
   updateMeta();
@@ -856,9 +871,10 @@ async function useAudio(sc, blob, kind) {
   setStatus("voice-status", kind === "mic" ? "Grabación guardada." : "Audio guardado.");
 }
 async function voiceFor(sc) {
-  const blob = await retry(() => makeVoice(sc.narration, project.voice, project.instructions, project.deep ?? 0.9));
+  const voice = $("in-voice").value || project.voice;
+  const blob = await retry(() => makeVoice(sc.narration, voice, project.instructions, Number($("in-deep").value)));
   const buf = await decode(blob);
-  setAudio(sc, blob, "ai", buf.duration);
+  setAudio(sc, blob, "ai", buf.duration, voiceKey("ms"));
 }
 // ── Voz gratis en el navegador (Piper) ──────────────────────────────
 async function fillLocalVoices() {
@@ -867,6 +883,7 @@ async function fillLocalVoices() {
     const current = project?.localVoice || DEFAULT_VOICE;
     $("in-local-voice").innerHTML = list.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}${v.stored ? " ✓ descargada" : ""}</option>`).join("");
     $("in-local-voice").value = list.some((v) => v.id === current) ? current : list[0]?.id ?? DEFAULT_VOICE;
+    updateGenerateLabel();
   } catch {
     /* queda la opción por defecto */
   }
@@ -936,7 +953,7 @@ $("btn-try-voice").addEventListener("click", async () => {
 $("btn-local-voice").addEventListener("click", async () => {
   if (busy || !project) return;
   // Se narran las escenas sin audio y las de "solo texto"; tu voz y tus audios se respetan.
-  const pending = allScenes().filter((s) => !s.audio || kindOf(s) === "silent" || kindOf(s) === "local");
+  const pending = pendingFor("free");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const voice = $("in-local-voice").value, deep = Number($("in-deep").value);
   await withBusy(async () => {
@@ -946,7 +963,7 @@ $("btn-local-voice").addEventListener("click", async () => {
         setStatus("voice-status", `Generando voz… escena ${done + 1} de ${pending.length}`);
         const blob = await speak(sc.narration, voice, deep, downloadMsg);
         const buf = await decode(blob);
-        setAudio(sc, blob, "local", buf.duration);
+        setAudio(sc, blob, "local", buf.duration, voiceKey("free"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
       }
@@ -980,6 +997,7 @@ async function fillBrowserVoices() {
   }
   sel.innerHTML = browserVoices.map((v) => `<option value="${esc(v.id)}">${v.natural ? "⭐ " : ""}${esc(v.name)} (${esc(v.lang)})</option>`).join("");
   if (project?.browserVoice && browserVoices.some((v) => v.id === project.browserVoice)) sel.value = project.browserVoice;
+  updateGenerateLabel();
   if (!systemAudioPossible()) {
     $("browser-voice-hint").textContent = "⚠ En esta computadora (Mac/Linux) el navegador no puede grabar el audio del sistema. Usa las voces de Microsoft o la voz gratis.";
     return;
@@ -1027,7 +1045,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
   const voice = pickedBrowserVoice();
   if (!voice) return alertStatus("voice-status", "Elige una voz del navegador.");
   if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa las voces de Microsoft (recuadro 🎤) o la voz gratis (🗣).");
-  const pending = allScenes().filter((s) => !s.audio || ["silent", "local", "browser"].includes(kindOf(s)));
+  const pending = pendingFor("edge");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const deep = Number($("in-deep").value);
   await withBusy(async () => {
@@ -1039,7 +1057,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
         if (!cap.active()) throw new Error("Se dejó de compartir el audio.");
         setStatus("voice-status", `Grabando voz natural… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
         const { wav, duration } = await trimmedWav(await cap.record(sc.narration, voice, deep));
-        setAudio(sc, wav, "browser", duration);
+        setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
       }
@@ -1076,17 +1094,138 @@ async function fillSilent() {
 $("btn-silent").addEventListener("click", fillSilent);
 $("btn-silent-2").addEventListener("click", fillSilent);
 function markAllStale() {
-  // Cambiar voz o estilo no borra el audio existente; solo avisa.
-  setStatus("voice-status", "Cambiaste la voz: usa ↻ en cada escena o “Regenerar toda la voz”.");
-  $("btn-voice").textContent = "Regenerar toda la voz";
-  $("btn-voice").dataset.all = "1";
+  updateGenerateLabel();
 }
+
+// ── Barra de pasos ─────────────────────────────────────────────────
+function updateStepper() {
+  if (!project) return;
+  const sc = allScenes();
+  const voiced = sc.filter((s) => s.audio).length;
+  const imgs = sc.filter((s) => s.image).length;
+  const hasIdea = (project.argument ?? "").trim().length >= 20 || sc.length > 0;
+  const state = [
+    [hasIdea, hasIdea ? (isShort() ? "Short vertical" : `Video de ${project.minutes} min`) : "Escribe el tema"],
+    [sc.length > 0, sc.length ? `${sc.length} escenas${imgs ? ` · ${imgs} imágenes` : ""}` : "Pendiente"],
+    [sc.length > 0 && voiced === sc.length, sc.length ? `${voiced}/${sc.length} con audio` : "Pendiente"],
+    [!!$("download").querySelector("a"), $("download").querySelector("a") ? "MP4 listo" : voiced === sc.length && sc.length ? "Listo para producir" : "Pendiente"],
+  ];
+  const current = state.findIndex(([ok]) => !ok);
+  document.querySelectorAll(".st").forEach((b, i) => {
+    b.classList.toggle("done", state[i][0]);
+    b.classList.toggle("current", i === current);
+    b.disabled = $(b.dataset.go).hidden;
+    $(`st-${i + 1}`).textContent = state[i][1];
+  });
+}
+document.querySelectorAll(".st").forEach((b) => b.addEventListener("click", () => $(b.dataset.go).scrollIntoView({ behavior: "smooth", block: "start" })));
+
+// ── Todo automático: guion → imágenes → voz → vista previa ─────────
+/** Pulsa un botón y espera a que termine su trabajo. */
+async function runAndWait(btn) {
+  btn.click();
+  await new Promise((r) => setTimeout(r, 50));
+  while (busy) await new Promise((r) => setTimeout(r, 250));
+}
+$("btn-auto").addEventListener("click", async () => {
+  if (busy || !project) return;
+  const say = (t) => setStatus("script-status", `⚡ ${t}`);
+  try {
+    if (!allScenes().length) {
+      if ($("in-argument").value.trim().length < 20) return alertStatus("script-status", "Escribe primero el tema o argumento (al menos 20 caracteres), o sube un PDF.");
+      say("1/3 · Claude está escribiendo el guion…");
+      await runAndWait($("btn-script"));
+      if (!allScenes().length) return; // el error ya quedó a la vista
+    }
+    if (allScenes().some((x) => !x.image)) {
+      say("2/3 · Buscando imágenes…");
+      await runAndWait($("btn-images"));
+    }
+    // La voz del navegador (Edge) pide compartir pantalla: en automático se usa Microsoft o la voz gratis.
+    let m = currentMethod();
+    if (m === "edge" || m === "manual") m = config?.tts ? "ms" : "free";
+    project.voiceMethod = m;
+    applyMethod();
+    if (pendingFor(m).length) {
+      say("3/3 · Generando la voz…");
+      await runAndWait($("btn-generate"));
+    }
+    if (allScenes().every((x) => x.audio)) {
+      await preparePreview();
+      $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+      say("Listo: revisa la vista previa, elige la música y pulsa 🎬 Producir video MP4.");
+    } else {
+      alertStatus("script-status", "⚡ Faltó la voz en algunas escenas: revisa el paso 3.");
+    }
+  } catch (e) {
+    alertStatus("script-status", e.message);
+  }
+});
+
+// ── Método de voz (pestañas) y botón principal ─────────────────────
+const METHOD_KIND = { ms: "ai", free: "local", edge: "browser" };
+const methodVoice = (m) => (m === "ms" ? $("in-voice").value : m === "free" ? $("in-local-voice").value : m === "edge" ? $("in-browser-voice").value : "");
+/** Identifica voz + tono: si cambias cualquiera, esas escenas se vuelven a generar. */
+const voiceKey = (m) => `${m}:${methodVoice(m)}:${Number($("in-deep").value).toFixed(2)}`;
+/** Escenas que necesitan voz con el método elegido: sin audio, solo texto o hechas con otra voz/tono.
+ *  Tu grabación (🎙) y tus audios subidos (📁) siempre se respetan. */
+function pendingFor(m) {
+  const key = voiceKey(m);
+  return allScenes().filter((s) => !s.audio || kindOf(s) === "silent" || (SYNTH.has(kindOf(s)) && s.voiceKey !== key));
+}
+const currentMethod = () => {
+  const m = project?.voiceMethod;
+  if (m === "ms" && config?.tts) return "ms";
+  if (m && m !== "ms") return m;
+  return config?.tts ? "ms" : "free";
+};
+function applyMethod() {
+  const m = currentMethod();
+  $("tab-ms").hidden = !config?.tts;
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.classList.toggle("active", t.dataset.method === m);
+    t.setAttribute("aria-selected", String(t.dataset.method === m));
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.dataset.panel !== m));
+  $("voice-controls").hidden = m === "manual";
+  updateGenerateLabel();
+}
+function updateGenerateLabel() {
+  if (!project) return;
+  const m = currentMethod();
+  const sc = allScenes();
+  const voiced = sc.filter((s) => s.audio).length;
+  $("voice-meta").textContent = sc.length ? `· ${voiced} de ${sc.length} escenas con audio` : "";
+  if (m === "manual") return;
+  const n = pendingFor(m).length;
+  const verb = m === "edge" ? "⏺ Grabar voz" : "Generar voz";
+  $("btn-generate").textContent = !n ? "✓ Voz lista" : n === sc.length ? `${verb} (${n} escenas)` : `${verb} (${n} de ${sc.length} escenas)`;
+  $("btn-generate").classList.toggle("primary", n > 0);
+}
+document.querySelectorAll(".tab").forEach((t) =>
+  t.addEventListener("click", () => {
+    if (!project || busy) return;
+    stopAllSounds();
+    project.voiceMethod = t.dataset.method;
+    applyMethod();
+    persist();
+  }),
+);
+for (const id of ["in-voice", "in-local-voice", "in-browser-voice"]) $(id).addEventListener("change", updateGenerateLabel);
+$("in-deep").addEventListener("change", updateGenerateLabel);
+$("btn-try").addEventListener("click", () => {
+  if (clip || musicSample || player?.playing) return stopAllSounds();
+  ({ ms: $("btn-try-server"), free: $("btn-try-voice"), edge: $("btn-try-browser") })[currentMethod()]?.click();
+});
+$("btn-generate").addEventListener("click", () => {
+  const m = currentMethod();
+  if (!pendingFor(m).length) return setStatus("voice-status", "Todas las escenas ya tienen esta voz. Cambia la voz o el tono para volver a generar.");
+  ({ ms: $("btn-voice"), free: $("btn-local-voice"), edge: $("btn-browser-voice") })[m]?.click();
+});
 
 $("btn-voice").addEventListener("click", async () => {
   if (busy || !project) return;
-  const all = $("btn-voice").dataset.all === "1";
-  // Reemplaza escenas sin audio y las de otras voces sintéticas; respeta tu voz y tus audios.
-  const pending = allScenes().filter((s) => all || !s.audio || ["silent", "local", "browser"].includes(kindOf(s)));
+  const pending = pendingFor("ms");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen voz.");
   // El nivel gratuito de Microsoft admite ~20 peticiones por minuto: una a la vez, cada 3.2 s.
   const azure = config?.tts === "azure";
@@ -1115,8 +1254,7 @@ $("btn-voice").addEventListener("click", async () => {
     };
     await Promise.all(azure ? [worker()] : [worker(), worker()]);
     await saveProject(project);
-    delete $("btn-voice").dataset.all;
-    $("btn-voice").textContent = "🎤 Generar voz";
+
     renderScript();
     if (!failed) setStatus("voice-status", "Voz lista.");
     else alertStatus("voice-status", `${$("voice-status").textContent} — La voz IA no funcionó. Usa 🎙 grabar, 📁 subir audio o “Completar con solo texto”.`);
@@ -1243,6 +1381,7 @@ $("btn-export").addEventListener("click", async () => {
       const name = `${slug(project.title || "video-filosofia")}${isShort() ? "-short" : ""}.mp4`;
       const url = URL.createObjectURL(blob);
       $("download").innerHTML = `<a class="download" href="${url}" download="${esc(name)}">⬇ Descargar ${esc(name)} (${(blob.size / 1048576).toFixed(1)} MB)</a>`;
+      updateStepper();
       setStatus("export-status", `Listo en ${fmtTime((performance.now() - t0) / 1000)}.`);
     } catch (e) {
       alertStatus("export-status", e.name === "AbortError" ? "Exportación cancelada." : `No se pudo exportar: ${e.message}`);
@@ -1295,6 +1434,7 @@ async function withBusy(fn) {
   } finally {
     busy = false;
     document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    updateStepper();
   }
 }
 window.addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });

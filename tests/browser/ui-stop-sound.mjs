@@ -35,7 +35,7 @@ await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por persevera
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
-await page.click("#btn-voice");
+await page.click("#btn-generate");
 await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Voz lista"), null, { timeout: 30000 });
 await page.waitForSelector("#preview-ready:not([hidden])");
 // Elegir otra música (invalida) y pulsar ▶ tres veces seguidas mientras prepara.
@@ -57,7 +57,7 @@ r.sceneLive = await live();
 await page.click(".scene .scene-play >> nth=0");
 r.afterSceneStop = await live();
 // Probar voz + botón rojo "Detener sonido"
-await page.click("#btn-try-server");
+await page.click("#btn-try");
 await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Así suena"));
 r.tryLive = await live();
 await page.click("#btn-stop-sound");

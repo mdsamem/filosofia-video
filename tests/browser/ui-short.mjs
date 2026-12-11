@@ -43,6 +43,7 @@ const st = {
   canvas: await page.$eval("#preview", (c) => `${c.width}x${c.height}`),
   introUse: await page.isChecked("#clip-intro .clip-use"),
 };
+await page.click(".tab[data-method=manual]");
 await page.click("#btn-silent");
 await page.waitForSelector("#preview-ready:not([hidden])");
 await page.waitForTimeout(1500);

@@ -47,8 +47,13 @@ export async function spanishVoices() {
  * Narra un texto. `deep` < 1 hace la voz más grave y pausada (efecto de narrador mayor):
  * 0.88 ≈ dos semitonos abajo y 12 % más lenta.
  */
+let currentVoice = null;
 export async function speak(text, voiceId, deep = 0.9, onProgress) {
   const t = await piper();
+  // La biblioteca guarda una sola sesión y NO recarga el modelo al cambiar de voz:
+  // al cambiar, se descarta la sesión para que cargue la voz nueva (queda guardada, es rápido).
+  if (currentVoice !== voiceId && t.TtsSession) t.TtsSession._instance = null;
+  currentVoice = voiceId;
   let wav;
   try {
     wav = await t.predict({ text: cleanForSpeech(text), voiceId }, (p) => p?.total && onProgress?.(p.loaded / p.total));

@@ -48,6 +48,7 @@ await page.fill(".scene .img-q >> nth=3", "Stoic statue");
 await page.click(".scene .img-search >> nth=3");
 await page.waitForTimeout(800);
 r.manual = await page.textContent(".img-credit >> nth=3");
+await page.click(".tab[data-method=manual]");
 await page.click("#btn-silent");
 await page.waitForSelector("#preview-ready:not([hidden])");
 r.creditsText = await page.inputValue("#in-credits-text");

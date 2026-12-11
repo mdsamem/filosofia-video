@@ -56,7 +56,8 @@ await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por persevera
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
-await page.click("#btn-browser-voice");
+await page.click(".tab[data-method=edge]");
+await page.click("#btn-generate");
 for (let i=0;i<12;i++){ await page.waitForTimeout(2500); const st=await page.textContent("#voice-status"); if (/Voz natural lista|quedaron/.test(st)) break; }
 const status = await page.textContent("#voice-status");
 const labels = await page.$$eval(".scene .scene-audio", (els) => els.map((e) => e.textContent));

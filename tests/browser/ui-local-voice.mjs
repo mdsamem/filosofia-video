@@ -30,12 +30,13 @@ await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por persevera
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForTimeout(5000); console.log("script", await page.textContent("#script-status"), await page.$$eval(".scene", e=>e.length));
-await page.click("#btn-try-voice");
+await page.click(".tab[data-method=free]");
+await page.click("#btn-try");
 await page.waitForTimeout(6000); console.log("status", await page.textContent("#voice-status"), errors);
 await page.fill("#in-deep", "0.84");
 await page.dispatchEvent("#in-deep", "input");
 const deepLabel = await page.textContent("#deep-label");
-await page.click("#btn-local-voice");
+await page.click("#btn-generate");
 await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Voz lista"), null, { timeout: 30000 });
 const labels = await page.$$eval(".scene .scene-audio", (els) => els.map((e) => e.textContent));
 const calls = await page.evaluate(() => window.__calls);

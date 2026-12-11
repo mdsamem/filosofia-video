@@ -26,6 +26,7 @@ await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
 await page.setInputFiles(".scene .scene-file >> nth=0", { name: "voz.mp3", mimeType: "audio/mpeg", buffer: mp3 });
 await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("audio"));
+await page.click(".tab[data-method=manual]");
 await page.click("#btn-silent");
 await page.waitForSelector("#preview-ready:not([hidden])");
 const musicOpts = await page.$$eval(".music-opt b", (b) => b.map((x) => x.textContent));
