@@ -1,5 +1,5 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
-import { getConfig, getPassword, imageQueries, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
+import { getConfig, getPassword, imageQueries, setJobSignal, Stopped, makeOutline, makeSection, makeShort, makeVoice, readPdf, setPassword } from "./api.js";
 import { creditLine, downloadImage, searchImages, shortCredit } from "./images.js";
 import { assemble, createPlayer, decode, mix, silentWav } from "./audio.js";
 import { LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
@@ -13,9 +13,6 @@ import { buildTimeline, fmtTime } from "./timeline.js";
 
 const $ = (id) => document.getElementById(id);
 const WPM = 130;
-const DEFAULT_INSTRUCTIONS =
-  "Voz de un anciano sabio de unos 75 años: grave, ligeramente ronca y cálida, serena y segura. Habla despacio, con pausas reflexivas entre frases y al final de las preguntas, como un narrador de documentales de filosofía. Español latinoamericano neutro, pronunciación clara, sin sonar teatral.";
-const VOICE_LABEL = { onyx: "Onyx (grave, recomendada)", cedar: "Cedar (natural, alta calidad)", ash: "Ash", echo: "Echo", fable: "Fable", sage: "Sage", ballad: "Ballad", verse: "Verse", marin: "Marin (alta calidad)", alloy: "Alloy", coral: "Coral", nova: "Nova", shimmer: "Shimmer" };
 
 let config = null;
 let project = null;
@@ -28,7 +25,22 @@ let busy = false;
 
 const uid = () => (crypto.randomUUID?.() ?? String(Date.now() + Math.random()));
 const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
-const allScenes = () => (project?.sections ?? []).flatMap((s) => s.scenes);
+// ── Saludo y despedida (escenas fijas al inicio y al final del guion) ──
+const SPECIAL = {
+  greeting: { label: "👋 Saludo de bienvenida", key: "Bienvenidos", mood: "calma", text: "Hola, bienvenidos. Hoy te invito a detenerte un momento y pensar conmigo." },
+  farewell: { label: "🙏 Despedida", key: "Gracias", mood: "esperanza", text: "Gracias por acompañarme en esta reflexión. Si te dejó pensando, cuéntame en los comentarios y nos vemos en el próximo video." },
+};
+/** Texto predeterminado (el que guardaste con ⭐, o el de fábrica). */
+const savedSpecial = (kind) => localStorage.getItem(`fv-${kind}`) ?? SPECIAL[kind].text;
+const specialScene = (kind, text) => ({ id: uid(), special: kind, narration: text, onScreenText: SPECIAL[kind].key, mood: SPECIAL[kind].mood, audio: null, duration: 0 });
+/** Escenas del video: saludo (si tiene texto) + guion + despedida (si tiene texto). */
+const allScenes = () => {
+  const body = (project?.sections ?? []).flatMap((s) => s.scenes);
+  if (!body.length) return [];
+  const g = project.greeting, f = project.farewell;
+  return [...(g?.narration?.trim() ? [g] : []), ...body, ...(f?.narration?.trim() ? [f] : [])];
+};
+const scriptScenes = () => (project?.sections ?? []).flatMap((s) => s.scenes);
 /** Origen del audio de una escena. Proyectos viejos sin "kind" tenían voz IA. */
 const kindOf = (sc) => (sc.audio ? sc.audioKind ?? "ai" : null);
 const KIND_LABEL = { ai: "voz IA", local: "voz gratis", browser: "voz natural", mic: "tu voz", file: "audio", silent: "solo texto" };
@@ -38,7 +50,7 @@ const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
-  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: config?.voices?.[0] ?? "onyx", instructions: DEFAULT_INSTRUCTIONS, title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "piano", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60 };
+  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: "", title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "piano", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60, greeting: specialScene("greeting", savedSpecial("greeting")), farewell: specialScene("farewell", savedSpecial("farewell")) };
 }
 
 // ── Acceso ─────────────────────────────────────────────────────────
@@ -86,13 +98,11 @@ $("btn-logout").addEventListener("click", () => {
 function fillVoices() {
   // Sin proveedor de voz en el servidor se oculta el recuadro de voces de servidor.
   $("server-voice-box").hidden = !config?.tts;
-  $("advanced-voice").hidden = config?.tts !== "openai";
   const azure = config?.tts === "azure";
-  $("server-voice-box").querySelector("p b").textContent = azure ? "🎤 Voces de Microsoft (las de TikTok y narraciones en línea):" : `🎤 Voz IA (${config?.tts === "openai" ? "OpenAI" : "ElevenLabs"}):`;
-  const voices = azure ? config.voices.map((v) => [v.id, v.label]) : config?.tts === "openai" ? config.voices.map((v) => [v, VOICE_LABEL[v] ?? v]) : config?.tts === "elevenlabs" ? [["elevenlabs", "Voz configurada en ElevenLabs"]] : [];
+  $("server-voice-box").querySelector("p b").textContent = azure ? "🎤 Voces de Microsoft (las de TikTok y narraciones en línea):" : "🎤 Voz de ElevenLabs:";
+  const voices = azure ? config.voices.map((v) => [v.id, v.label]) : config?.tts === "elevenlabs" ? [["elevenlabs", "Voz configurada en ElevenLabs"]] : [];
   $("in-voice").innerHTML = voices.length ? voices.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("") : `<option value="">(no se cargaron las voces)</option>`;
   $("server-voice-hint").textContent = config?.voiceError ? `⚠ ${config.voiceError}` : azure ? `${voices.length} voces en español disponibles.` : "";
-  $("in-instructions").disabled = config?.tts !== "openai";
   if (project?.voice && voices.some(([id]) => id === project.voice)) $("in-voice").value = project.voice;
   applyMethod();
 }
@@ -101,7 +111,7 @@ $("btn-try-server").addEventListener("click", async () => {
   await withBusy(async () => {
     try {
       setStatus("voice-status", "Generando muestra…");
-      const blob = await makeVoice("Desde los griegos, la filosofía comienza con el asombro. ¿Por qué hay algo, y no más bien nada?", $("in-voice").value, project?.instructions, Number($("in-deep").value));
+      const blob = await makeVoice("Desde los griegos, la filosofía comienza con el asombro. ¿Por qué hay algo, y no más bien nada?", $("in-voice").value, Number($("in-deep").value));
       stopAllSounds();
       playClip(blob, null);
       setStatus("voice-status", "Así suena. Si te gusta, da clic en “Generar voz”. (Para detener, pulsa ■ Detener sonido o Esc.)");
@@ -175,7 +185,6 @@ async function openProject(id) {
   $("in-minutes").value = String(project.minutes);
   $("in-channel").value = project.channel;
   if ([...$("in-voice").options].some((o) => o.value === project.voice)) $("in-voice").value = project.voice;
-  $("in-instructions").value = project.instructions || DEFAULT_INSTRUCTIONS;
   $("in-local-voice").value = project.localVoice || DEFAULT_VOICE;
   $("in-deep").value = String(project.deep ?? 0.9);
   updateDeepLabel();
@@ -190,11 +199,11 @@ async function openProject(id) {
 }
 
 const persist = debounce(() => project && saveProject(project).then(refreshList), 500);
-for (const [id, key, num] of [["in-argument", "argument"], ["in-minutes", "minutes", true], ["in-channel", "channel"], ["in-voice", "voice"], ["in-instructions", "instructions"], ["in-title", "title"]]) {
+for (const [id, key, num] of [["in-argument", "argument"], ["in-minutes", "minutes", true], ["in-channel", "channel"], ["in-voice", "voice"], ["in-title", "title"]]) {
   $(id).addEventListener("input", () => {
     if (!project) return;
     project[key] = num ? Number($(id).value) : $(id).value;
-    if (key === "voice" || key === "instructions") markAllStale();
+    if (key === "voice") markAllStale();
     if (key === "title" || key === "channel") invalidatePreview();
     if (key === "argument" || key === "minutes") updateStepper();
     persist();
@@ -387,6 +396,14 @@ document.querySelectorAll(".fmt").forEach((b) =>
     project.format = fmt;
     // Las intros horizontales no van en un short (se pueden activar a mano).
     if (fmt === "vertical") { project.useIntro = false; project.useOutro = false; }
+    // Un short no lleva saludo ni despedida largos (se pueden escribir a mano).
+    for (const k of ["greeting", "farewell"]) {
+      const sc = project[k];
+      if (!sc) continue;
+      if (fmt === "vertical" && sc.narration.trim() === savedSpecial(k).trim()) sc.narration = "";
+      if (fmt === "horizontal" && !sc.narration.trim()) sc.narration = savedSpecial(k);
+    }
+    renderScript();
     applyFormat();
     renderClips();
     invalidatePreview();
@@ -441,7 +458,7 @@ async function generateShort(source, fromVideo) {
 $("btn-make-short").addEventListener("click", async () => {
   if (busy || !project) return;
   const parent = project;
-  const script = allScenes().map((x) => x.narration).join("\n");
+  const script = scriptScenes().map((x) => x.narration).join("\n");
   if (script.length < 20) return alertStatus("script-status", "Primero genera el guion del video largo.");
   stopPreview();
   project = {
@@ -460,6 +477,8 @@ $("btn-make-short").addEventListener("click", async () => {
     deep: parent.deep,
     useIntro: false,
     useOutro: false,
+    greeting: specialScene("greeting", ""),
+    farewell: specialScene("farewell", ""),
   };
   await saveProject(project);
   await openProject(project.id);
@@ -576,7 +595,7 @@ $("btn-images").addEventListener("click", async () => {
       const queue = pending.map((x, i) => [x, queries[i]]);
       // De 3 en 3, en orden, para no saturar a Wikimedia y evitar repetir imágenes.
       const worker = async () => {
-        while (queue.length) {
+        while (queue.length && !stopped()) {
           const [x, query] = queue.shift();
           try {
             await nextImage(x, { query, fresh: true });
@@ -592,7 +611,8 @@ $("btn-images").addEventListener("click", async () => {
       await saveProject(project);
       renderScript();
       const msg = `Listo: ${done - failed} escena(s) con imagen.${failed ? ` ${failed} sin resultado: escribe otra búsqueda en esa escena y pulsa 🔎.` : ""}`;
-      (failed ? alertStatus : setStatus)("images-status", msg);
+      if (stopped()) alertStatus("images-status", `Detenido. ${done - failed} escena(s) quedaron con imagen.`);
+      else (failed ? alertStatus : setStatus)("images-status", msg);
       renderCredits();
     } catch (e) {
       alertStatus("images-status", e.message);
@@ -626,6 +646,7 @@ $("in-pdf").addEventListener("change", async () => {
     try {
       const texts = [], pdfs = [];
       for (const f of files) {
+        checkStop();
         setStatus("pdf-status", `Leyendo “${f.name}”…`);
         const text = await extractText(f, (i, n) => setStatus("pdf-status", `Leyendo “${f.name}”… página ${i} de ${n}`));
         if (text) texts.push({ name: f.name, text });
@@ -666,6 +687,7 @@ $("btn-script").addEventListener("click", async () => {
       project.sections = outline.sections.map((s) => ({ heading: s.heading, scenes: [] }));
       renderScript();
       for (let i = 0; i < outline.sections.length; i++) {
+        checkStop();
         setStatus("script-status", `Escribiendo sección ${i + 1} de ${outline.sections.length}…`);
         project.sections[i].scenes = await retry(() => makeSection(argument, outline, i, project.minutes)).then((r) => r.scenes.map((s) => ({ ...s, id: uid(), audio: null, duration: 0 })));
         renderScript();
@@ -710,6 +732,7 @@ function renderScript() {
   root.innerHTML = "";
   if (!has) return updateMeta();
   let n = 0;
+  root.append(specialBlock("greeting"));
   project.sections.forEach((sec, si) => {
     const el = document.createElement("div");
     el.className = "section";
@@ -719,7 +742,36 @@ function renderScript() {
     sec.scenes.forEach((sc, ci) => el.append(sceneEl(sc, ++n, si, ci)));
     root.append(el);
   });
+  root.append(specialBlock("farewell"));
   updateMeta();
+}
+
+/** Bloque editable del saludo o la despedida, con voz e imagen como cualquier escena. */
+function specialBlock(kind) {
+  if (!project[kind]) project[kind] = specialScene(kind, isShort() ? "" : savedSpecial(kind));
+  const sc = project[kind];
+  const el = document.createElement("div");
+  el.className = `section special ${kind}`;
+  el.innerHTML = `<div class="section-head"><h3>${SPECIAL[kind].label}</h3><div class="row" style="margin:0"><button class="btn tiny sp-save" type="button" title="Usar este texto en todos tus videos nuevos">⭐ Guardar como predeterminado</button><button class="btn tiny sp-reset" type="button" title="Poner tu texto predeterminado">↺ Predeterminado</button></div></div><p class="muted small sp-hint">${kind === "greeting" ? "Va al inicio del video, antes del guion." : "Va al final del video, después del guion."} Déjalo vacío si no lo quieres en este video.</p>`;
+  const node = sceneEl(sc, 0, -1, -1);
+  node.querySelector(".scene-num").textContent = kind === "greeting" ? "Inicio" : "Final";
+  node.querySelector(".scene-del").hidden = true;
+  node.querySelector(".scene-text").placeholder = kind === "greeting" ? "Ej. Hola, bienvenidos a Filosofía Líquida…" : "Ej. Gracias por acompañarme… nos vemos en el próximo video.";
+  el.append(node);
+  const saveBtn = el.querySelector(".sp-save");
+  saveBtn.addEventListener("click", () => {
+    localStorage.setItem(`fv-${kind}`, sc.narration.trim());
+    saveBtn.textContent = "✓ Guardado para todos tus videos";
+    setTimeout(() => (saveBtn.textContent = "⭐ Guardar como predeterminado"), 2500);
+  });
+  el.querySelector(".sp-reset").addEventListener("click", () => {
+    sc.narration = savedSpecial(kind);
+    if (SYNTH.has(kindOf(sc))) { sc.audio = null; sc.duration = 0; }
+    invalidatePreview();
+    persist();
+    renderScript();
+  });
+  return el;
 }
 
 function sceneEl(sc, n, si, ci) {
@@ -872,7 +924,7 @@ async function useAudio(sc, blob, kind) {
 }
 async function voiceFor(sc) {
   const voice = $("in-voice").value || project.voice;
-  const blob = await retry(() => makeVoice(sc.narration, voice, project.instructions, Number($("in-deep").value)));
+  const blob = await retry(() => makeVoice(sc.narration, voice, Number($("in-deep").value)));
   const buf = await decode(blob);
   setAudio(sc, blob, "ai", buf.duration, voiceKey("ms"));
 }
@@ -960,6 +1012,7 @@ $("btn-local-voice").addEventListener("click", async () => {
     let done = 0;
     try {
       for (const sc of pending) {
+        checkStop();
         setStatus("voice-status", `Generando voz… escena ${done + 1} de ${pending.length}`);
         const blob = await speak(sc.narration, voice, deep, downloadMsg);
         const buf = await decode(blob);
@@ -1054,9 +1107,12 @@ $("btn-browser-voice").addEventListener("click", async () => {
       setStatus("voice-status", "En el cuadro que se abre: elige “Toda la pantalla”, activa “Compartir también el audio del sistema” y da “Compartir”. Sube el volumen: la voz se oirá mientras graba.");
       cap = await startCapture();
       for (const sc of pending) {
+        checkStop();
         if (!cap.active()) throw new Error("Se dejó de compartir el audio.");
         setStatus("voice-status", `Grabando voz natural… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
-        const { wav, duration } = await trimmedWav(await cap.record(sc.narration, voice, deep));
+        const rec = await cap.record(sc.narration, voice, deep);
+        checkStop();
+        const { wav, duration } = await trimmedWav(rec);
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
@@ -1130,16 +1186,26 @@ async function runAndWait(btn) {
 $("btn-auto").addEventListener("click", async () => {
   if (busy || !project) return;
   const say = (t) => setStatus("script-status", `⚡ ${t}`);
+  autoRunning = true;
+  autoStop = false;
+  $("btn-stop-job").hidden = false;
+  $("btn-stop-job").textContent = "■ Detener";
+  const halt = () => {
+    if (!autoStop) return false;
+    alertStatus("script-status", "Detenido. Lo que ya estaba hecho se conservó; puedes seguir paso a paso.");
+    return true;
+  };
   try {
     if (!allScenes().length) {
       if ($("in-argument").value.trim().length < 20) return alertStatus("script-status", "Escribe primero el tema o argumento (al menos 20 caracteres), o sube un PDF.");
       say("1/3 · Claude está escribiendo el guion…");
       await runAndWait($("btn-script"));
-      if (!allScenes().length) return; // el error ya quedó a la vista
+      if (halt() || !allScenes().length) return; // el error ya quedó a la vista
     }
     if (allScenes().some((x) => !x.image)) {
       say("2/3 · Buscando imágenes…");
       await runAndWait($("btn-images"));
+      if (halt()) return;
     }
     // La voz del navegador (Edge) pide compartir pantalla: en automático se usa Microsoft o la voz gratis.
     let m = currentMethod();
@@ -1149,6 +1215,7 @@ $("btn-auto").addEventListener("click", async () => {
     if (pendingFor(m).length) {
       say("3/3 · Generando la voz…");
       await runAndWait($("btn-generate"));
+      if (halt()) return;
     }
     if (allScenes().every((x) => x.audio)) {
       await preparePreview();
@@ -1159,6 +1226,10 @@ $("btn-auto").addEventListener("click", async () => {
     }
   } catch (e) {
     alertStatus("script-status", e.message);
+  } finally {
+    autoRunning = false;
+    autoStop = false;
+    if (!busy) $("btn-stop-job").hidden = true;
   }
 });
 
@@ -1234,15 +1305,17 @@ $("btn-voice").addEventListener("click", async () => {
     let done = 0, failed = 0;
     const queue = [...pending];
     const worker = async () => {
-      while (queue.length) {
+      while (queue.length && !stopped()) {
         const sc = queue.shift();
         try {
           if (azure) {
-            await new Promise((r) => setTimeout(r, Math.max(0, last + 3200 - Date.now())));
+            while (Date.now() < last + 3200 && !stopped()) await new Promise((r) => setTimeout(r, 100));
+            checkStop();
             last = Date.now();
           }
           await voiceFor(sc);
         } catch (e) {
+          if (e instanceof Stopped || stopped()) return;
           failed++;
           alertStatus("voice-status", e.message);
           if (e.status === 401 || e.status === 503) { queue.length = 0; return; }
@@ -1256,6 +1329,7 @@ $("btn-voice").addEventListener("click", async () => {
     await saveProject(project);
 
     renderScript();
+    if (stopped()) return alertStatus("voice-status", `Detenido. ${done - failed} de ${pending.length} escenas quedaron con voz.`);
     if (!failed) setStatus("voice-status", "Voz lista.");
     else alertStatus("voice-status", `${$("voice-status").textContent} — La voz IA no funcionó. Usa 🎙 grabar, 📁 subir audio o “Completar con solo texto”.`);
     if (!$("card-preview").hidden) await preparePreview();
@@ -1403,6 +1477,12 @@ function setStatus(id, text) {
   $(id).classList.remove("error");
 }
 function alertStatus(id, text) {
+  // Si el usuario pulsó "■ Detener" no es un error: se avisa con calma.
+  if (String(text).startsWith("Detenido.")) {
+    $(id).textContent = `⏹ ${text.replace(/^Detenido\.\s*/, "Detenido. Lo que ya estaba hecho se conservó. ")}`.trim();
+    $(id).classList.remove("error");
+    return;
+  }
   $(id).textContent = text;
   $(id).classList.add("error");
 }
@@ -1416,9 +1496,10 @@ async function retry(fn, tries = 2) {
       return await fn();
     } catch (e) {
       // 429: límite por minuto (Microsoft gratis): espera y vuelve a intentar hasta 5 veces.
+      if (e instanceof Stopped || stopped()) throw new Stopped();
       if (e.status === 429 && i < 5) {
         setStatus("voice-status", `Microsoft pidió una pausa (límite gratuito por minuto). Reintentando en 20 s…`);
-        await new Promise((r) => setTimeout(r, 20000));
+        for (let w = 0; w < 80 && !stopped(); w++) await new Promise((r) => setTimeout(r, 250));
         continue;
       }
       if (i >= tries || e.status === 401 || e.status === 400 || e.status === 422 || e.status === 429) throw e;
@@ -1426,13 +1507,32 @@ async function retry(fn, tries = 2) {
     }
   }
 }
+// ── Trabajo en curso y botón "■ Detener" ───────────────────────────
+let jobAbort = null, autoRunning = false, autoStop = false;
+const stopped = () => !!jobAbort?.signal.aborted || autoStop;
+function checkStop() {
+  if (stopped()) throw new Stopped();
+}
+$("btn-stop-job").addEventListener("click", () => {
+  autoStop = autoRunning;
+  jobAbort?.abort();
+  exportAbort?.abort();
+  try { speechSynthesis.cancel(); } catch {}
+  $("btn-stop-job").textContent = "Deteniendo…";
+});
 async function withBusy(fn) {
   busy = true;
-  document.querySelectorAll("button").forEach((b) => { if (b.id !== "btn-cancel" && b.id !== "btn-stop-sound") b.disabled = true; });
+  jobAbort = new AbortController();
+  setJobSignal(jobAbort.signal);
+  $("btn-stop-job").hidden = false;
+  $("btn-stop-job").textContent = "■ Detener";
+  document.querySelectorAll("button").forEach((b) => { if (!["btn-cancel", "btn-stop-sound", "btn-stop-job"].includes(b.id)) b.disabled = true; });
   try {
     await fn();
   } finally {
     busy = false;
+    setJobSignal(null);
+    if (!autoRunning) $("btn-stop-job").hidden = true;
     document.querySelectorAll("button").forEach((b) => (b.disabled = false));
     updateStepper();
   }

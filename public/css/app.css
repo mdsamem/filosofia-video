@@ -190,3 +190,10 @@ label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer
   #videos-box:not([open]) > summary h2 { margin: 0; }
   #videos-box:not([open]) > summary h2::after { content: " ▸"; }
 }
+
+/* Saludo y despedida */
+.section.special { border: 1px dashed var(--accent); border-radius: 12px; padding: 10px 12px; background: rgba(195, 177, 255, 0.04); }
+.section.special .section-head { flex-wrap: wrap; gap: 8px; }
+.section.special .sp-hint { margin: 0 0 6px; }
+.stop-job { position: fixed; right: 20px; bottom: 20px; z-index: 20; background: var(--risk); color: #1a0f0f; border-color: var(--risk); font-weight: 800; padding: 12px 20px; font-size: 15px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.stop-job:hover { filter: brightness(1.08); }

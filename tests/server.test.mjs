@@ -58,19 +58,6 @@ test("Claude: cuerpo con output_config y errores claros", async () => {
 });
 
 test("voz: OpenAI con instrucciones de anciano; ElevenLabs como alternativa", async () => {
-  await withEnv({ OPENAI_API_KEY: "sk-o", ELEVENLABS_API_KEY: undefined, TTS_PROVIDER: undefined, OPENAI_TTS_MODEL: undefined }, async () => {
-    assert.equal(ttsProvider(), "openai");
-    let sent;
-    const r = await synthesize({ text: "Hola", voice: "inventada" }, async (url, init) => { sent = { url, init }; return new Response(new Uint8Array([1, 2, 3])); });
-    assert.equal(sent.url, "https://api.openai.com/v1/audio/speech");
-    const b = JSON.parse(sent.init.body);
-    assert.equal(b.model, "gpt-4o-mini-tts");
-    assert.equal(b.voice, "onyx"); // voz desconocida → onyx
-    assert.match(b.instructions, /anciano sabio/);
-    assert.deepEqual([...r.audio], [1, 2, 3]);
-    await assert.rejects(synthesize({ text: "x" }, async () => new Response("", { status: 401 })), /OpenAI rechazó/);
-    await assert.rejects(synthesize({ text: "  " }, async () => new Response("")), /No hay texto/);
-  });
   await withEnv({ OPENAI_API_KEY: undefined, ELEVENLABS_API_KEY: "el", ELEVENLABS_VOICE_ID: "v 1", TTS_PROVIDER: undefined }, async () => {
     assert.equal(ttsProvider(), "elevenlabs");
     let sent;
@@ -82,8 +69,8 @@ test("voz: OpenAI con instrucciones de anciano; ElevenLabs como alternativa", as
     assert.equal(body.language_code, "es");
     assert.equal(body.voice_settings.speed, 0.9);
   });
-  await withEnv({ OPENAI_API_KEY: "sk-o", ELEVENLABS_API_KEY: "el", ELEVENLABS_VOICE_ID: "v1", TTS_PROVIDER: undefined }, async () => {
-    assert.equal(ttsProvider(), "elevenlabs", "ElevenLabs tiene prioridad si está configurado");
+  await withEnv({ OPENAI_API_KEY: "sk-o", ELEVENLABS_API_KEY: undefined, AZURE_SPEECH_KEY: undefined, TTS_PROVIDER: undefined }, async () => {
+    assert.equal(ttsProvider(), null, "OpenAI ya no se usa como voz");
   });
   await withEnv({ OPENAI_API_KEY: undefined, ELEVENLABS_API_KEY: undefined, TTS_PROVIDER: undefined }, async () => {
     assert.equal(ttsProvider(), null);

@@ -1,27 +1,16 @@
 // Voz del narrador. Proveedores intercambiables:
 //  - Microsoft Azure Speech (voces neuronales en español; nivel gratuito F0 de 0.5 M caracteres/mes).
-//  - OpenAI  POST /v1/audio/speech (gpt-4o-mini-tts con "instructions").
-//    Aviso de OpenAI: estos modelos dejan de funcionar el 6 de enero de 2027.
 //  - ElevenLabs POST /v1/text-to-speech/{voice_id} (eleven_multilingual_v2).
 import { AiError, env } from "./common.mjs";
-
-export const OPENAI_VOICES = ["onyx", "cedar", "ash", "echo", "fable", "sage", "ballad", "verse", "marin", "alloy", "coral", "nova", "shimmer"];
-
-export const ELDER_INSTRUCTIONS =
-  "Voz de un anciano sabio de unos 75 años: grave, ligeramente ronca y cálida, serena y segura. " +
-  "Habla despacio, con pausas reflexivas entre frases y al final de las preguntas, como un narrador de documentales de filosofía. " +
-  "Español latinoamericano neutro, pronunciación clara, sin sonar teatral.";
 
 const azureRegion = () => (env("AZURE_SPEECH_REGION") ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const azureReady = () => !!(env("AZURE_SPEECH_KEY") && azureRegion());
 
 export function ttsProvider() {
   const forced = env("TTS_PROVIDER");
-  if (forced === "openai" || forced === "elevenlabs" || forced === "azure") return forced;
+  if (forced === "elevenlabs" || forced === "azure") return forced;
   if (azureReady()) return "azure";
-  // ElevenLabs tiene prioridad: las voces de OpenAI se retiran el 6 de enero de 2027.
   if (env("ELEVENLABS_API_KEY") && env("ELEVENLABS_VOICE_ID")) return "elevenlabs";
-  if (env("OPENAI_API_KEY")) return "openai";
   return null;
 }
 
@@ -62,7 +51,7 @@ export function azureSsml(text, voice, deep = 1) {
   return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${lang}"><voice name="${voice}"><prosody rate="${rate}%" pitch="${pitch}%">${xml(text)}</prosody></voice></speak>`;
 }
 
-export async function synthesize({ text, voice, instructions, deep }, fetchImpl = fetch) {
+export async function synthesize({ text, voice, deep }, fetchImpl = fetch) {
   const provider = ttsProvider();
   if (!provider) throw new AiError("No hay proveedor de voz: configura AZURE_SPEECH_KEY y AZURE_SPEECH_REGION (voces de Microsoft, gratis).", 503);
   const input = String(text ?? "").trim().slice(0, 3800);
@@ -83,19 +72,6 @@ export async function synthesize({ text, voice, instructions, deep }, fetchImpl 
         body: azureSsml(input, v, deep),
         signal: AbortSignal.timeout(55_000),
       });
-    } else if (provider === "openai") {
-      res = await fetchImpl("https://api.openai.com/v1/audio/speech", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${env("OPENAI_API_KEY")}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          model: env("OPENAI_TTS_MODEL") ?? "gpt-4o-mini-tts",
-          voice: OPENAI_VOICES.includes(voice) ? voice : "onyx",
-          input,
-          instructions: String(instructions ?? "").trim() || ELDER_INSTRUCTIONS,
-          response_format: "mp3",
-        }),
-        signal: AbortSignal.timeout(55_000),
-      });
     } else {
       res = await fetchImpl(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(env("ELEVENLABS_VOICE_ID"))}?output_format=mp3_44100_128`, {
         method: "POST",
@@ -113,7 +89,7 @@ export async function synthesize({ text, voice, instructions, deep }, fetchImpl 
   } catch (e) {
     throw new AiError(e?.name === "TimeoutError" ? "La voz tardó demasiado. Intenta de nuevo." : "No se pudo conectar con el servicio de voz.");
   }
-  const name = provider === "openai" ? "OpenAI" : provider === "azure" ? "Microsoft" : "ElevenLabs";
+  const name = provider === "azure" ? "Microsoft" : "ElevenLabs";
   if (res.status === 401 || res.status === 403) throw new AiError(`${name} rechazó la clave de API.`, 502);
   if (res.status === 429) throw new AiError(provider === "azure" ? "Microsoft: demasiadas peticiones seguidas o se acabaron los caracteres gratis del mes. Espera un minuto e intenta de nuevo." : `${name}: límite alcanzado o sin saldo. Revisa tu cuenta.`, provider === "azure" ? 429 : 503);
   if (!res.ok) {

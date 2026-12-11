@@ -85,10 +85,6 @@
           </label>
           <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
         </div>
-        <details class="advanced" id="advanced-voice">
-          <summary>Opciones avanzadas de voz IA</summary>
-          <label class="field" id="field-instructions"><span>Instrucciones de estilo para la voz (solo OpenAI)</span><textarea id="in-instructions" rows="3"></textarea></label>
-        </details>
         <div class="row">
           <button id="btn-script" class="btn primary" type="button">Generar guion con Claude</button>
           <button id="btn-auto" class="btn auto" type="button" title="Guion, imágenes y voz de una sola vez">⚡ Hacer todo automático</button>
@@ -242,6 +238,8 @@
       </div>
     </section>
   </main>
+
+  <button id="btn-stop-job" class="btn stop-job" type="button" hidden>■ Detener</button>
 
   <template id="tpl-scene">
     <div class="scene">

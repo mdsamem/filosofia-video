@@ -12,7 +12,7 @@ const AZ = { AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "South Central US", OPE
 
 test("Azure tiene prioridad cuando hay clave y región", async () => {
   await withEnv(AZ, () => assert.equal(ttsProvider(), "azure"));
-  await withEnv({ ...AZ, AZURE_SPEECH_REGION: undefined }, () => assert.equal(ttsProvider(), "openai"));
+  await withEnv({ ...AZ, AZURE_SPEECH_REGION: undefined }, () => assert.equal(ttsProvider(), null));
 });
 
 test("SSML: escapa el texto y baja tono y velocidad", () => {
