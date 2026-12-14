@@ -20,7 +20,7 @@ await page.route("https://cdn.jsdelivr.net/**", (r) => r.abort());
 await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
 await page.route("**/api/**", async (route) => {
   const url = route.request().url();
-  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: "azure", voices: [{ id: "es-MX-JorgeNeural", label: "Jorge · México · hombre" }] }) });
+  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: null, voices: [] }) });
   if (url.endsWith("/api/outline")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ outline: { title: "Spinoza", hook: "h", sections: [{ heading: "A", goal: "g" }, { heading: "B", goal: "g" }] } }) });
   if (url.endsWith("/api/section")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ scenes: [{ narration: "¿Qué es el conatus? Es el esfuerzo por perseverar en el ser.", onScreenText: "Conatus", mood: "misterio" }] }) });
   if (url.endsWith("/api/tts")) return route.fulfill({ contentType: "audio/mpeg", body: mp3 });
@@ -35,8 +35,11 @@ await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por persevera
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
-await page.click("#btn-generate");
-await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Voz lista"), null, { timeout: 30000 });
+// Voz: un audio propio en la primera escena y el resto como solo texto.
+await page.click(".tab[data-method=manual]");
+await page.setInputFiles(".scene .scene-file >> nth=0", { name: "voz.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("audio"));
+await page.click("#btn-silent");
 await page.waitForSelector("#preview-ready:not([hidden])");
 // Elegir otra música (invalida) y pulsar ▶ tres veces seguidas mientras prepara.
 await page.click(".music-opt[data-id=piano-vals]");
@@ -56,9 +59,9 @@ r.sceneBtn = await page.textContent(".scene .scene-play >> nth=0");
 r.sceneLive = await live();
 await page.click(".scene .scene-play >> nth=0");
 r.afterSceneStop = await live();
-// Probar voz + botón rojo "Detener sonido"
-await page.click("#btn-try");
-await page.waitForFunction(() => document.getElementById("voice-status").textContent.startsWith("Así suena"));
+// Audio de escena + botón rojo "Detener sonido"
+await page.click(".scene .scene-play >> nth=0");
+await page.waitForTimeout(300);
 r.tryLive = await live();
 await page.click("#btn-stop-sound");
 r.afterStopAll = await live();

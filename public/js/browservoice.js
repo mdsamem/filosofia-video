@@ -20,7 +20,13 @@ export async function spanishBrowserVoices() {
     });
     list = speechSynthesis.getVoices();
   }
-  const score = (v) => (/natural/i.test(v.name) ? 0 : /online|neural|google/i.test(v.name) ? 1 : 2) * 10 + (/MX|US|419/i.test(v.lang) ? 0 : 1);
+  // Primero “Google español” (la predeterminada), luego otras de Google, luego las naturales de Edge.
+  const score = (v) =>
+    /^google español$/i.test(v.name.trim()) ? 0
+    : /google/i.test(v.name) ? 10 + (/MX|US|419/i.test(v.lang) ? 0 : 1)
+    : /natural/i.test(v.name) ? 20 + (/MX|US|419/i.test(v.lang) ? 0 : 1)
+    : /online|neural/i.test(v.name) ? 30
+    : 40;
   return list
     .filter((v) => /^es([-_]|$)/i.test(v.lang))
     .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name))

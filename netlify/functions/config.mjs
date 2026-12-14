@@ -1,26 +1,13 @@
 // GET /api/config — comprueba la contraseña e informa qué está configurado (sin claves).
+// La voz ya no depende del servidor: se graba con las voces del navegador o con tu micrófono.
 import { checkAuth, DEFAULT_MODEL, env, json } from "../lib/common.mjs";
-import { azureVoices, ttsProvider } from "../lib/tts.mjs";
 
 export default async (req) => {
   const denied = checkAuth(req);
   if (denied) return denied;
-  const tts = ttsProvider();
-  let voices = [];
-  let voiceError = null;
-  if (tts === "azure") {
-    try {
-      voices = await azureVoices();
-    } catch (e) {
-      voiceError = e.message;
-    }
-  }
   return json({
-    voiceError,
     script: !!env("ANTHROPIC_API_KEY"),
     model: env("LLM_MODEL") ?? DEFAULT_MODEL,
-    tts,
-    voices,
   });
 };
 

@@ -12,7 +12,7 @@ await page.route("https://cdn.jsdelivr.net/**", (r) => r.abort());
 await page.route("https://fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
 await page.route("**/api/**", async (route) => {
   const url = route.request().url();
-  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: "azure", voices: [{ id: "es-MX-JorgeNeural", label: "Jorge · México · hombre" }] }) });
+  if (url.endsWith("/api/config")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ script: true, model: "m", tts: null, voices: [] }) });
   if (url.endsWith("/api/outline")) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ outline: { title: "Spinoza", hook: "h", sections: [{ heading: "A", goal: "g" }, { heading: "B", goal: "g" }, { heading: "C", goal: "g" }, { heading: "D", goal: "g" }] } }) });
   if (url.endsWith("/api/section")) { sectionCalls++; await new Promise((r) => setTimeout(r, 1500)); return route.fulfill({ contentType: "application/json", body: JSON.stringify({ scenes: [{ narration: `Escena de la sección ${sectionCalls}.`, onScreenText: "Idea", mood: "misterio" }] }) }).catch(() => {}); }
   if (url.endsWith("/api/tts")) { tts.push(JSON.parse(route.request().postData()).text); return route.fulfill({ contentType: "audio/mpeg", body: mp3 }); }
@@ -31,7 +31,7 @@ await page.click("#btn-script");
 await page.waitForTimeout(2200);
 r.stopVisible = await page.isVisible("#btn-stop-job");
 await page.click("#btn-stop-job");
-await page.waitForFunction(() => !document.getElementById("btn-stop-job").offsetParent, null, { timeout: 10000 });
+await page.waitForFunction(() => document.getElementById("btn-stop-job").hidden, null, { timeout: 10000 });
 r.scriptStatus = await page.textContent("#script-status");
 r.sectionsFilled = await page.$$eval("#sections .section:not(.special)", (els) => els.map((e) => e.querySelectorAll(".scene").length));
 r.sectionCallsAtStop = sectionCalls;
@@ -43,13 +43,12 @@ await page.fill(".section.special.greeting .scene-text", "Bienvenidos a Filosof�
 await page.click(".section.special.greeting .sp-save");
 r.savedDefault = await page.evaluate(() => localStorage.getItem("fv-greeting"));
 await page.fill(".section.special.farewell .scene-text", "");
-// generar voz: debe narrar el saludo primero y NO la despedida vacía; detener a la mitad (3.2 s entre escenas)
-await page.click("#btn-generate");
-await page.waitForTimeout(1500);
-await page.click("#btn-stop-job");
-await page.waitForFunction(() => !document.getElementById("btn-stop-job").offsetParent, null, { timeout: 15000 });
-await page.waitForTimeout(300); r.voiceStatus = await page.textContent("#voice-status");
-r.ttsTexts = [...tts];
+// la despedida vacía no cuenta como escena: saludo + escenas del guion
+await page.click(".tab[data-method=manual]");
+await page.click("#btn-silent");
+await page.waitForTimeout(500);
+r.voiceMeta = await page.textContent("#voice-meta");
+r.scriptScenes = await page.$$eval("#sections .section:not(.special) .scene", (e) => e.length);
 // 3) nuevo video: toma el saludo guardado
 await page.click("#btn-new");
 await page.waitForTimeout(500);
@@ -60,7 +59,7 @@ sectionCalls = 0;
 await page.click("#btn-auto");
 await page.waitForTimeout(2500);
 await page.click("#btn-stop-job");
-await page.waitForFunction(() => !document.getElementById("btn-stop-job").offsetParent, null, { timeout: 15000 });
+await page.waitForFunction(() => document.getElementById("btn-stop-job").hidden, null, { timeout: 15000 });
 r.autoStatus = await page.textContent("#script-status");
 r.newGreeting = await page.$eval(".section.special.greeting .scene-text", (t) => t.value).catch(() => "(sin guion)");
 console.log(JSON.stringify({ ...r, errors }, null, 1));

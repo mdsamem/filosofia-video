@@ -3,8 +3,7 @@
 Crea videos de filosofía de 3 a 12 minutos a partir de un argumento:
 
 1. **Guion con Claude.** Primero un esquema y después cada sección escena por escena. Cada escena tiene su narración, un texto clave en pantalla y un ánimo visual. Todo se puede editar.
-2. **🎤 Voces de Microsoft (recomendado, gratis):** con `AZURE_SPEECH_KEY` y `AZURE_SPEECH_REGION` (nivel gratuito F0 de Azure Speech: 0.5 millones de caracteres al mes, unos 50 videos de 10 min) aparecen todas las voces neuronales en español (México, España, Argentina, Colombia…). La app va a una petición cada 3.2 s y espera sola si Microsoft pide pausa.
-3. **Voz (sin clave extra).** 🗣 **Voz gratis en el navegador** con Piper (código abierto; voces en español como `es_MX-claude-high`): el modelo se descarga una sola vez de Hugging Face y la voz se genera en tu computadora, con control de tono para una voz más grave y pausada. ⭐ **Voces naturales del navegador** (Microsoft Edge: Jorge, Dalia… neuronales y gratuitas), grabadas compartiendo el audio del sistema mientras leen cada escena. Además: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura). **Opcional:** ElevenLabs (`ELEVENLABS_API_KEY` y `ELEVENLABS_VOICE_ID`).
+2. **Voz (sin claves ni cuentas).** 🔊 **Voces del navegador** — en Chrome la predeterminada es **Google español**; en Edge también Jorge, Dalia… — grabadas compartiendo “Toda la pantalla” con el audio del sistema mientras leen cada escena (solo Windows). Mientras graba, el botón cambia a **■ Detener grabación** y lo ya grabado se conserva. 🎙 **Mi voz**: grabas tu voz por escena con el micrófono, subes un audio (por ejemplo la voz de anciano exportada de CapCut) o dejas la escena como *solo texto* (subtítulos al ritmo de lectura).
 3. **Imagen del video.** Fondos animados según el ánimo de cada escena, el texto clave en grande, subtítulos en recuadro, tarjeta de título al inicio y cierre con el nombre del canal. Puedes añadir música de fondo propia.
 4. **Exportación a MP4** (1280×720, H.264 + AAC) **en tu navegador**, con WebCodecs y un escritor MP4 propio. No depende de servidores de render.
 
@@ -16,7 +15,6 @@ Los proyectos, con su audio, se guardan en tu navegador (IndexedDB).
 2. En *Project configuration → Environment variables* añade estas variables (ver `.env.example`):
    - `APP_PASSWORD`: **obligatoria**. La eliges tú; sin ella la app no funciona.
    - `ANTHROPIC_API_KEY`: para el guion.
-   - `AZURE_SPEECH_KEY` y `AZURE_SPEECH_REGION` (opcional): voces de Microsoft, gratis con el nivel F0.
 3. Ve a *Deploys → Trigger deploy → Deploy project* y abre el sitio. Entra con tu contraseña.
 
 ## Imágenes libres por escena

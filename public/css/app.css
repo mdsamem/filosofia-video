@@ -197,3 +197,4 @@ label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer
 .section.special .sp-hint { margin: 0 0 6px; }
 .stop-job { position: fixed; right: 20px; bottom: 20px; z-index: 20; background: var(--risk); color: #1a0f0f; border-color: var(--risk); font-weight: 800; padding: 12px 20px; font-size: 15px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .stop-job:hover { filter: brightness(1.08); }
+.btn.danger, .btn.primary.danger { background: var(--risk); border-color: var(--risk); color: #1a0f0f; font-weight: 800; }

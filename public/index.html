@@ -122,23 +122,12 @@
       <div class="card" id="card-voice" hidden>
         <h2><span class="step">3</span> Voz <span id="voice-meta" class="muted small"></span></h2>
         <div class="tabs" role="tablist" aria-label="Tipo de voz">
-          <button class="tab" type="button" role="tab" data-method="ms" id="tab-ms" hidden>🎤 Microsoft</button>
-          <button class="tab" type="button" role="tab" data-method="free">🗣 Gratis</button>
-          <button class="tab" type="button" role="tab" data-method="edge" id="tab-edge">⭐ Navegador</button>
+          <button class="tab" type="button" role="tab" data-method="edge" id="tab-edge">🔊 Voz del navegador</button>
           <button class="tab" type="button" role="tab" data-method="manual">🎙 Mi voz / sin voz</button>
         </div>
 
-        <div class="tab-panel" data-panel="ms" id="server-voice-box" hidden>
-          <p class="muted small"><b>Las voces de TikTok y narraciones en línea.</b> Voces neuronales de Microsoft en español (México, España, Argentina, Colombia…). Se generan en el servidor: rápido y sin compartir pantalla.</p>
-          <label class="field" id="field-voice"><span>Voz</span><select id="in-voice"></select></label>
-          <p id="server-voice-hint" class="muted small"></p>
-        </div>
-        <div class="tab-panel" data-panel="free" hidden>
-          <p class="muted small"><b>Sin claves ni cuentas.</b> Se genera en tu computadora (Chrome o Edge). La primera vez descarga la voz (60–110 MB, una sola vez).</p>
-          <label class="field"><span>Voz</span><select id="in-local-voice"><option value="es_MX-claude-high">Claude · México · alta calidad</option></select></label>
-        </div>
         <div class="tab-panel" data-panel="edge" id="browser-voice-box" hidden>
-          <p class="muted small"><b>Voces naturales de Microsoft Edge</b> (Jorge, Dalia…), gratis. Solo en <b>Windows</b>: al pedir compartir, elige <b>“Toda la pantalla”</b>, activa <b>“Compartir también el audio del sistema”</b> y deja el <b>volumen encendido</b>. Tarda lo que dura la narración.</p>
+          <p class="muted small"><b>Voces del navegador, gratis</b> (en Chrome: <b>Google español</b>; en Edge también Jorge, Dalia…). Se graban mientras leen cada escena. Solo en <b>Windows</b>: al pedir compartir, elige <b>“Toda la pantalla”</b>, activa <b>“Compartir también el audio del sistema”</b> y deja el <b>volumen encendido</b>. Tarda lo que dura la narración y puedes detenerla cuando quieras con <b>■ Detener grabación</b>.</p>
           <label class="field"><span>Voz del navegador</span><select id="in-browser-voice"><option value="">Cargando voces…</option></select></label>
           <p id="browser-voice-hint" class="muted small"></p>
         </div>
@@ -154,16 +143,12 @@
         <div class="voice-controls" id="voice-controls">
           <label class="field tone"><span>Tono: <b id="deep-label">más grave</b></span><input id="in-deep" type="range" min="0.8" max="1" step="0.02" value="0.9" /></label>
           <button id="btn-try" class="btn" type="button">▶ Probar</button>
-          <button id="btn-generate" class="btn primary big" type="button">Generar voz</button>
+          <button id="btn-generate" class="btn primary big" type="button">⏺ Grabar voz</button>
         </div>
         <div class="row"><span id="voice-status" class="muted small"></span></div>
         <div class="progress"><div id="voice-bar"></div></div>
         <!-- Botones internos de cada método (los usa el botón principal). -->
-        <button id="btn-voice" type="button" hidden></button>
-        <button id="btn-local-voice" type="button" hidden></button>
         <button id="btn-browser-voice" type="button" hidden></button>
-        <button id="btn-try-server" type="button" hidden></button>
-        <button id="btn-try-voice" type="button" hidden></button>
         <button id="btn-try-browser" type="button" hidden></button>
       </div>
 

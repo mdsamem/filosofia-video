@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkAuth, claudeJson, pickEnum } from "../netlify/lib/common.mjs";
 import { normalizeOutline, normalizeScenes, outlinePrompt, sectionPlan, sectionPrompt } from "../netlify/lib/script.mjs";
-import { synthesize, ttsProvider } from "../netlify/lib/tts.mjs";
 import outline from "../netlify/functions/outline.mjs";
 
 const withEnv = async (vars, fn) => {
@@ -54,27 +53,6 @@ test("Claude: cuerpo con output_config y errores claros", async () => {
     await assert.rejects(claudeJson({ system: "", user: "", schema: {}, fetchImpl: r401 }), /rechazó la clave/);
     const refusal = async () => new Response(JSON.stringify({ stop_reason: "refusal", content: [] }));
     await assert.rejects(claudeJson({ system: "", user: "", schema: {}, fetchImpl: refusal }), /Reformula/);
-  });
-});
-
-test("voz: OpenAI con instrucciones de anciano; ElevenLabs como alternativa", async () => {
-  await withEnv({ OPENAI_API_KEY: undefined, ELEVENLABS_API_KEY: "el", ELEVENLABS_VOICE_ID: "v 1", TTS_PROVIDER: undefined }, async () => {
-    assert.equal(ttsProvider(), "elevenlabs");
-    let sent;
-    await synthesize({ text: "Hola" }, async (url, init) => { sent = { url, init }; return new Response(new Uint8Array([9])); });
-    assert.equal(sent.url, "https://api.elevenlabs.io/v1/text-to-speech/v%201?output_format=mp3_44100_128");
-    assert.equal(sent.init.headers["xi-api-key"], "el");
-    const body = JSON.parse(sent.init.body);
-    assert.equal(body.model_id, "eleven_multilingual_v2");
-    assert.equal(body.language_code, "es");
-    assert.equal(body.voice_settings.speed, 0.9);
-  });
-  await withEnv({ OPENAI_API_KEY: "sk-o", ELEVENLABS_API_KEY: undefined, AZURE_SPEECH_KEY: undefined, TTS_PROVIDER: undefined }, async () => {
-    assert.equal(ttsProvider(), null, "OpenAI ya no se usa como voz");
-  });
-  await withEnv({ OPENAI_API_KEY: undefined, ELEVENLABS_API_KEY: undefined, TTS_PROVIDER: undefined }, async () => {
-    assert.equal(ttsProvider(), null);
-    await assert.rejects(synthesize({ text: "x" }), /No hay proveedor de voz/);
   });
 });
 
