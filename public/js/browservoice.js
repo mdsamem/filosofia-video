@@ -36,34 +36,70 @@ export async function spanishBrowserVoices() {
 /** `deep` (0.8–1) baja el tono y la velocidad, como en la voz gratis. */
 const params = (deep) => ({ rate: Math.max(0.6, 0.55 + deep * 0.45), pitch: Math.max(0.5, 1 - (1 - deep) * 2.5) });
 
-function sentences(text) {
-  const parts = String(text).replace(/[*_#>`]/g, "").replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]*\s*/g) ?? [];
-  // Agrupa en trozos de hasta ~220 caracteres (algunas voces se cortan con textos muy largos).
-  const out = [];
+/**
+ * Trozos cortos para la voz: Chrome corta las voces de Google (en línea) cuando un solo
+ * enunciado dura más de ~15 s — por eso se perdía el final de las frases largas (muy comunes en
+ * guiones hechos con otra IA). Cada trozo tiene como máximo ~150 caracteres (≈ 10 s): se corta
+ * entre frases, luego en comas/punto y coma/dos puntos, y si no queda otra, entre palabras.
+ */
+export function sentences(text, max = 150) {
+  const clean = String(text).replace(/[*_#>`]/g, "").replace(/\s+/g, " ").trim();
+  const parts = clean.match(/[^.!?…]+[.!?…]*["”»)]*\s*/g) ?? [];
+  const pieces = [];
   for (const p of parts) {
-    if (out.length && (out.at(-1) + p).length < 220) out[out.length - 1] += p;
+    if (p.length <= max) { pieces.push(p); continue; }
+    // frase larga: por comas, punto y coma, dos puntos o rayas
+    let cur = "";
+    for (const c of p.match(/[^,;:—–]+[,;:—–]*\s*/g) ?? [p]) {
+      if (cur && (cur + c).length > max) { pieces.push(cur); cur = ""; }
+      if (c.length > max) {
+        for (const w of c.split(/(\s+)/)) {
+          if (cur && (cur + w).length > max) { pieces.push(cur); cur = ""; }
+          cur += w;
+        }
+      } else cur += c;
+    }
+    if (cur.trim()) pieces.push(cur);
+  }
+  // Une trozos cortos seguidos sin pasar del máximo.
+  const out = [];
+  for (const p of pieces) {
+    if (out.length && (out.at(-1) + p).length <= max) out[out.length - 1] += p;
     else out.push(p);
   }
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
 /** Lee el texto en voz alta y espera a que termine.
+ *  Los trozos se dicen UNO POR UNO (no todos en cola): así Chrome no los corta ni se “atora”.
  *  `opts` ({rate, pitch}) reemplaza el tono del deslizador (lo usa SAM Voice Studio). */
 export function say(text, voice, deep = 0.9, opts = null) {
   speechSynthesis.cancel();
   const chunks = sentences(text);
   const { rate, pitch } = opts?.rate ? { rate: opts.rate, pitch: opts.pitch ?? 1 } : params(deep);
   return new Promise((resolve, reject) => {
-    if (!chunks.length) return resolve();
-    chunks.forEach((c, i) => {
+    let i = 0, done = false;
+    const finish = (fn) => { if (!done) { done = true; fn(); } };
+    const next = () => {
+      if (done) return;
+      if (i >= chunks.length) return finish(resolve);
+      const c = chunks[i++];
       const u = new SpeechSynthesisUtterance(c);
       if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = "es-MX";
       u.rate = rate;
       u.pitch = pitch;
-      if (i === chunks.length - 1) u.onend = () => resolve();
-      u.onerror = (e) => (e.error === "interrupted" || e.error === "canceled" ? resolve() : reject(new Error(`La voz del navegador falló (${e.error}).`)));
+      // Vigilante: si la voz nunca avisa que terminó, se sigue (con margen amplio).
+      const guard = setTimeout(() => { if (!done) next(); }, 8000 + (c.length / Math.max(0.5, rate)) * 110);
+      u.onend = () => { clearTimeout(guard); setTimeout(next, 60); };
+      u.onerror = (e) => {
+        clearTimeout(guard);
+        if (e.error === "interrupted" || e.error === "canceled") return finish(resolve);
+        finish(() => reject(new Error(`La voz del navegador falló (${e.error}).`)));
+      };
       speechSynthesis.speak(u);
-    });
+    };
+    if (!chunks.length) return resolve();
+    next();
   });
 }
 

@@ -49,21 +49,21 @@ const voiceFieldHidden = await page.isHidden("#field-voice");
 // 1. PDF.
 await page.fill("#in-argument", "Enfócate en la Ética");
 await page.setInputFiles("#in-pdf", "/tmp/apuntes.pdf");
-await page.waitForFunction(() => document.getElementById("pdf-status").textContent.startsWith("Listo"), null, { timeout: 20000 });
+await page.waitForFunction(() => document.getElementById("pdf-status").textContent.startsWith("Listo"), null, { polling: 250, timeout: 20000 });
 const argument = await page.inputValue("#in-argument");
 // 2. Guion.
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
-await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"), null, { polling: 250 });
 const step4Before = await page.isVisible("#preview-missing") && await page.isHidden("#preview-ready");
 const exportLabel = (await page.textContent("#btn-export")).trim();
 // 3. Audio: escena 1 grabada con el micrófono (falso), escena 2 audio subido, el resto solo texto.
 await page.click(".scene .scene-rec >> nth=0");
 await page.waitForTimeout(1500);
 await page.click(".scene .scene-rec >> nth=0");
-await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("tu voz"), null, { timeout: 10000 });
+await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("tu voz"), null, { polling: 250, timeout: 10000 });
 await page.setInputFiles(".scene .scene-file >> nth=1", { name: "voz.mp3", mimeType: "audio/mpeg", buffer: mp3 });
-await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[1].textContent.includes("audio"), null, { timeout: 10000 });
+await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[1].textContent.includes("audio"), null, { polling: 250, timeout: 10000 });
 await page.click("#btn-silent-2");
 await page.waitForSelector("#preview-ready:not([hidden])");
 const labels = await page.$$eval(".scene .scene-audio", (els) => els.map((e) => e.textContent));

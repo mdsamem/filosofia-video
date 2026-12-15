@@ -35,9 +35,9 @@ await page.waitForSelector("#view-app:not([hidden])");
 await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
-await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"), null, { polling: 250 });
 await page.click("#btn-images");
-await page.waitForFunction(() => /Listo/.test(document.getElementById("images-status").textContent), null, { timeout: 30000 });
+await page.waitForFunction(() => /Listo/.test(document.getElementById("images-status").textContent), null, { polling: 250, timeout: 30000 });
 const r = { status: await page.textContent("#images-status"), credits: await page.$$eval(".img-credit", (e) => e.map((x) => x.textContent)), thumbs: await page.$$eval(".img-thumb", (e) => e.map((x) => !x.hidden)) };
 // ↻ Otra en la escena 1 cambia de imagen
 await page.click(".scene .img-next >> nth=0");

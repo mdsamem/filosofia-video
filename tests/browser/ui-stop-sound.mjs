@@ -34,11 +34,11 @@ await page.waitForSelector("#view-app:not([hidden])");
 await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
-await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"), null, { polling: 250 });
 // Voz: un audio propio en la primera escena y el resto como solo texto.
 await page.click(".tab[data-method=manual]");
 await page.setInputFiles(".scene .scene-file >> nth=0", { name: "voz.mp3", mimeType: "audio/mpeg", buffer: mp3 });
-await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("audio"));
+await page.waitForFunction(() => document.querySelectorAll(".scene .scene-audio")[0].textContent.includes("audio"), null, { polling: 250 });
 await page.click("#btn-silent");
 await page.waitForSelector("#preview-ready:not([hidden])");
 // Elegir otra música (invalida) y pulsar ▶ tres veces seguidas mientras prepara.
@@ -46,7 +46,7 @@ await page.click(".music-opt[data-id=piano-vals]");
 await page.click("#btn-play");
 const label1 = await page.textContent("#btn-play");
 if (label1 === "…") await page.click("#btn-play", { force: true }); // segundo clic impaciente mientras dice "…"
-await page.waitForFunction(() => document.getElementById("btn-play").textContent === "❚❚", null, { timeout: 60000 });
+await page.waitForFunction(() => document.getElementById("btn-play").textContent === "❚❚", null, { polling: 250, timeout: 60000 });
 await page.waitForTimeout(800);
 const r = { label1, playingSources: await live(), stopBtn: await page.isVisible("#btn-stop-sound") };
 await page.click("#btn-play"); // pausa
@@ -77,7 +77,7 @@ await page.click("#btn-play");
 r.labelWhileLoading = await page.textContent("#btn-play");
 await page.click("#btn-play", { force: true });
 await page.click("#btn-play", { force: true });
-await page.waitForFunction(() => document.getElementById("btn-play").textContent === "❚❚", null, { timeout: 60000 });
+await page.waitForFunction(() => document.getElementById("btn-play").textContent === "❚❚", null, { polling: 250, timeout: 60000 });
 await page.waitForTimeout(500);
 r.liveAfterImpatient = await live();
 await page.click("#btn-play");

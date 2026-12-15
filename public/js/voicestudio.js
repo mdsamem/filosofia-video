@@ -149,7 +149,7 @@ function roomImpulse(ctx, seconds) {
 }
 
 /** Cadena de efectos del estilo. Devuelve el nodo de entrada (y uno para respiraciones). */
-function buildChain(ctx, s) {
+function buildChain(ctx, s, dest = ctx.destination) {
   const hp = new BiquadFilterNode(ctx, { type: "highpass", frequency: 70, Q: 0.7 });
   const low = new BiquadFilterNode(ctx, { type: "lowshelf", frequency: 150, gain: s.low });
   const warm = new BiquadFilterNode(ctx, { type: "peaking", frequency: 280, Q: 0.9, gain: s.warm });
@@ -164,8 +164,8 @@ function buildChain(ctx, s) {
   const verb = new ConvolverNode(ctx, { buffer: roomImpulse(ctx, s.room), disableNormalization: false });
   const verbHp = new BiquadFilterNode(ctx, { type: "highpass", frequency: 250 });
   hp.connect(low).connect(warm).connect(mud).connect(pres).connect(air).connect(lp).connect(comp).connect(makeup);
-  makeup.connect(dry).connect(ctx.destination);
-  makeup.connect(verbHp).connect(verb).connect(wet).connect(ctx.destination);
+  makeup.connect(dry).connect(dest);
+  makeup.connect(verbHp).connect(verb).connect(wet).connect(dest);
   // Las respiraciones no pasan por el compresor (si no, las subiría demasiado).
   const breathIn = new GainNode(ctx, { gain: 1 });
   breathIn.connect(dry);
@@ -239,8 +239,14 @@ export function normalizeVoice(buf, target = 0.125) {
     if (a > 0.003) { sum += d[i] * d[i]; n++; } // solo donde hay voz
   }
   if (!n) return buf;
-  const g = Math.min(target / Math.sqrt(sum / n), 0.89 / Math.max(peak, 1e-6));
-  for (let i = 0; i < d.length; i++) d[i] *= g;
+  // Volumen por el promedio (no por el pico): así las palabras enfatizadas, más fuertes,
+  // no hacen que baje todo lo demás. Los picos se redondean con un limitador suave.
+  const g = Math.min(target / Math.sqrt(sum / n), 1.8 / Math.max(peak, 1e-6));
+  const K = 0.72, R = 1 - K;
+  for (let i = 0; i < d.length; i++) {
+    const x = d[i] * g, a = Math.abs(x);
+    d[i] = a <= K ? x : Math.sign(x) * (K + R * Math.tanh((a - K) / R));
+  }
   return buf;
 }
 
@@ -336,6 +342,7 @@ export async function encodeMp3(voice, music = null, volume = 0.15, { onProgress
 // cambiar de voz, emoción, velocidad o pausas no obliga a grabar otra vez.
 
 export const RAW_OPTS = { rate: 1, pitch: 1 }; // así se graba siempre la voz base
+export const EMPH_OPTS = { rate: 0.86, pitch: 1.2 }; // palabras con *énfasis*
 
 /** Partes del texto que se graban por separado: énfasis *así* y [pausa N]. */
 export function rawParts(text, emphasis = true) {
@@ -364,9 +371,10 @@ export async function recordRaw(cap, text, voice, { emphasis = true, silentMsg, 
   for (const part of parts) {
     if (part.pause) { pieces.push({ pause: part.pause }); continue; }
     check?.();
-    const rec = await cap.record(part.text, voice, 1, part.strong ? { rate: 0.88, pitch: 1 } : RAW_OPTS);
+    // Énfasis: más lento y con el tono más alto (se oye la subida); el volumen se sube al aplicar el estilo.
+    const rec = await cap.record(part.text, voice, 1, part.strong ? EMPH_OPTS : RAW_OPTS);
     check?.();
-    pieces.push({ take: await cleanTake(rec, silentMsg), gain: part.strong ? 1.25 : 1 });
+    pieces.push({ take: await cleanTake(rec, silentMsg), gain: 1, strong: part.strong });
   }
   const sr = pieces.find((x) => x.take).take.sampleRate;
   const gap = Math.round(sr * 0.3);
@@ -375,14 +383,17 @@ export async function recordRaw(cap, text, voice, { emphasis = true, silentMsg, 
   const out = new AudioBuffer({ numberOfChannels: 1, length: len, sampleRate: sr });
   const d = out.getChannelData(0);
   let pos = 0;
+  const emph = [];
   pieces.forEach((x, i) => {
     if (i) pos += gap;
     if (x.take) {
       const t = x.take.getChannelData(0);
       for (let k = 0; k < t.length; k++) d[pos + k] = t[k] * x.gain;
+      if (x.strong) emph.push([pos / sr, (pos + t.length) / sr]);
       pos += t.length;
     } else pos += Math.round(x.pause * sr);
   });
+  out.emph = emph; // dónde están las palabras enfatizadas (segundos)
   return out;
 }
 
@@ -465,7 +476,7 @@ export function timeStretch(x, sr, tempo) {
  * respiraciones, ecualización, compresión y sala. Devuelve un AudioBuffer mono a 44.1 kHz.
  * opts: { pauses (multiplicador), autoPauses, breaths, variable }
  */
-export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, breaths = true, variable = true } = {}) {
+export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, breaths = true, variable = true, emph = [] } = {}) {
   const sr = raw.sampleRate, d = raw.getChannelData(0);
   const shift = settings.toneShift ?? settings.shift;
   const chunks = splitVoice(raw);
@@ -482,7 +493,10 @@ export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, b
     for (let q = 0; q < fo; q++) data[data.length - 1 - q] *= q / fo;
     const buf = new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, data.length), sampleRate: sr });
     buf.copyToChannel(data, 0);
-    timeline.push({ buf, at: t });
+    // ¿Este tramo es una palabra enfatizada? (se grabó aparte, con su propio silencio alrededor)
+    const a0 = c.start / sr, b0 = c.end / sr;
+    const strong = emph.some(([a, b]) => Math.min(b, b0) - Math.max(a, a0) > 0.5 * Math.min(b - a, b0 - a0));
+    timeline.push({ buf, at: t, strong });
     t += buf.duration / shift;
     if (i === chunks.length - 1) return;
     // Pausa: los silencios largos (p. ej. [pausa 2]) se respetan; los de frase se ajustan.
@@ -495,10 +509,18 @@ export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, b
   const total = t + 0.6 + settings.room * 0.5;
   const ctx = new OfflineAudioContext(1, Math.ceil(total * OUT_RATE), OUT_RATE);
   const { input, breathIn } = buildChain(ctx, settings);
+  // Cadena para el énfasis: más presencia y ≈ +6 dB al final (después del compresor, para que no
+  // lo aplaste): se oye claramente más fuerte.
+  let emphIn = null;
+  if (timeline.some((x) => x.strong)) {
+    const boost = new GainNode(ctx, { gain: 2.1 });
+    boost.connect(ctx.destination);
+    emphIn = buildChain(ctx, { ...settings, presence: settings.presence + 3.5, low: settings.low + 1 }, boost).input;
+  }
   for (const x of timeline) {
     if (x.breath) { scheduleBreath(ctx, breathIn, Math.max(0, x.at), 0.018); continue; }
     const src = new AudioBufferSourceNode(ctx, { buffer: x.buf, playbackRate: shift });
-    src.connect(input);
+    src.connect(x.strong && emphIn ? emphIn : input);
     src.start(x.at);
   }
   return normalizeVoice(await ctx.startRendering(), settings.level ?? 0.125);

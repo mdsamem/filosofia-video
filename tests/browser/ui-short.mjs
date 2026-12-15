@@ -30,10 +30,10 @@ await page.waitForSelector("#view-app:not([hidden])");
 await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
-await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"));
+await page.waitForFunction(() => document.getElementById("script-status").textContent.includes("Guion listo"), null, { polling: 250 });
 const promoVisible = await page.isVisible("#short-promo");
 await page.click("#btn-make-short");
-await page.waitForFunction(() => document.getElementById("script-status").textContent.startsWith("Short listo"));
+await page.waitForFunction(() => document.getElementById("script-status").textContent.startsWith("Short listo"), null, { polling: 250 });
 const st = {
   title: await page.inputValue("#in-title"),
   scenes: await page.$$eval(".scene", (e) => e.length),

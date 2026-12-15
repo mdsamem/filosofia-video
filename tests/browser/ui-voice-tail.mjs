@@ -65,13 +65,18 @@ const r = await page.evaluate(async () => {
   const buf = await decode(blob);
   const [a, b] = bv.trimSilence(buf);
   const take = await vs.cleanTake(blob, "silencio");
+  // Frase muy larga (típica de guiones hechos con otra IA): se dice en trozos ≤ 150 caracteres, uno por uno.
+  window.__spoken.length = 0;
+  const larga = "La espera, entendida no como una simple pausa entre dos acontecimientos sino como una forma de habitar el tiempo que nos aleja de nosotros mismos, se ha convertido en la condición silenciosa de nuestra época, en la que todos aguardamos que algo externo venga a darle sentido a lo que hacemos cada día.";
+  await bv.say(larga, voice, 1, vs.RAW_OPTS);
+  const trozos = window.__spoken.map((x) => x.text);
   cap.stop();
   // tono de 1.0 s: debe quedar completo (≥ 0.95 s de sonido dentro del recorte)
   const d = buf.getChannelData(0), sr = buf.sampleRate;
   let first = -1, last = -1;
   for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.01) { if (first < 0) first = i; last = i; }
-  return { recorded: buf.duration.toFixed(2), sound: ((last - first) / sr).toFixed(2), trimmedKeepsEnd: b >= last, take: take.duration.toFixed(2) };
+  return { trozos: trozos.map((t) => t.length), completo: trozos.join(" ") === larga, recorded: buf.duration.toFixed(2), sound: ((last - first) / sr).toFixed(2), trimmedKeepsEnd: b >= last, take: take.duration.toFixed(2) };
 });
 console.log(JSON.stringify({ ...r, errors }, null, 1));
-if (Number(r.sound) < 0.9 || !r.trimmedKeepsEnd) { console.error("FALLA: se cortó el final de la voz"); process.exitCode = 1; }
+if (Number(r.sound) < 0.9 || !r.trimmedKeepsEnd || !r.completo || r.trozos.some((n) => n > 150)) { console.error("FALLA: se cortó el final de la voz"); process.exitCode = 1; }
 await browser.close();

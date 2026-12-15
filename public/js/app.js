@@ -1282,22 +1282,31 @@ const keyFor = (kind) => (isMine(kind) ? mineKey() : styleKey());
 // Dirección de la escena (de las etiquetas [VOZ INTENSA], [PAUSA]… o de Claude).
 const hasDirection = (sc) => !!(sc && (sc.voice && sc.voice !== "normal" || sc.speed && sc.speed !== "normal" || sc.pauseBefore || sc.pauseAfter || (sc.intensity != null && sc.intensity !== 50)));
 const dirKey = (sc) => (hasDirection(sc) ? `|${sc.voice}-${sc.intensity}-${sc.speed}-${sc.pauseBefore ?? 0}-${sc.pauseAfter ?? 0}` : "");
-const fullKey = (sc) => `${keyFor(kindOf(sc))}${dirKey(sc)}`;
+const fullKey = (sc) => `${keyFor(kindOf(sc))}${dirKey(sc)}|v2${sc.rawEmph?.length ? "e" : ""}`;
 /** Ajusta el estilo a la interpretación pedida para la escena. */
 function directed(settings, sc) {
   if (!settings || !hasDirection(sc)) return settings;
   const d = { ...settings };
   const v = sc.voice ?? "normal";
-  const m = { intensa: { rate: 1.05, presence: 3, comp: 0.2, level: 0.15 }, suave: { rate: 0.95, presence: -1.5, comp: -0.15, air: -1, reverb: 0.03, level: 0.105 }, reflexiva: { rate: 0.92, pause: 1.25 }, dramatica: { rate: 0.93, pause: 1.35, low: 1.5, reverb: 0.04, comp: 0.1 }, inspiradora: { rate: 1.03, presence: 1.5, air: 1, level: 0.135 } }[v] ?? {};
+  // Diferencias claramente audibles: volumen (level), tono (tone), velocidad, brillo y pausas.
+  const m = {
+    intensa: { rate: 1.07, tone: 1.035, presence: 4, comp: 0.25, level: 0.175 },
+    suave: { rate: 0.93, tone: 0.99, presence: -2, comp: -0.2, air: -2, reverb: 0.04, level: 0.09, lowpass: 8000 },
+    reflexiva: { rate: 0.88, tone: 0.985, pause: 1.35, level: 0.115 },
+    dramatica: { rate: 0.92, tone: 0.96, pause: 1.5, low: 2, reverb: 0.06, comp: 0.15, level: 0.145 },
+    inspiradora: { rate: 1.04, tone: 1.03, presence: 2, air: 1.5, level: 0.15 },
+  }[v] ?? {};
   const i = (Number(sc.intensity ?? 50) - 50) / 50; // −1 … +1
-  d.rate *= (m.rate ?? 1) * ({ lenta: 0.92, rapida: 1.08 }[sc.speed] ?? 1);
-  d.presence += (m.presence ?? 0) + i * 1.5;
+  d.rate *= (m.rate ?? 1) * ({ lenta: 0.9, rapida: 1.1 }[sc.speed] ?? 1);
+  d.toneShift = (d.toneShift ?? d.shift) * (m.tone ?? 1) * (1 + i * 0.015);
+  d.presence += (m.presence ?? 0) + i * 2;
   d.comp = Math.min(1, Math.max(0, d.comp + (m.comp ?? 0) + i * 0.1));
   d.air += m.air ?? 0;
   d.low += m.low ?? 0;
+  if (m.lowpass) d.lowpass = Math.min(d.lowpass, m.lowpass);
   d.reverb = Math.max(0, d.reverb + (m.reverb ?? 0));
   d.pause *= m.pause ?? 1;
-  d.level = (m.level ?? 0.125) * (1 + i * 0.12);
+  d.level = (m.level ?? 0.125) * (1 + i * 0.2);
   return d;
 }
 /** Silencio antes y después (pausas de dirección). */
@@ -1312,8 +1321,11 @@ function padBuffer(buf, before = 0, after = 0) {
 async function styledFromRaw(raw, kind = "browser", sc = null) {
   const base = isMine(kind) ? mineSettings() : styleSettings();
   // Con voz natural pero con dirección (p. ej. [VOZ INTENSA]), se aplica un estilo neutro mínimo.
-  const settings = base ? directed(base, sc) : hasDirection(sc) && (sc.voice ?? "normal") !== "normal" || sc?.speed && sc.speed !== "normal" ? directed({ ...voiceSettings("documental", "neutral", 1), toneShift: 1, shift: 1, low: 0, warm: 0, presence: 0, air: 0, lowpass: 16000, comp: 0.35, reverb: 0, room: 0.5, rate: 1, pause: 1 }, sc) : null;
-  let out = settings ? await styleRaw(raw, settings, styleOpts()) : raw;
+  const emph = raw.emph ?? sc?.rawEmph ?? [];
+  const neutral = () => directed({ ...voiceSettings("documental", "neutral", 1), toneShift: 1, shift: 1, low: 0, warm: 0, presence: 0, air: 0, lowpass: 16000, comp: 0.35, reverb: 0, room: 0.5, rate: 1, pause: 1 }, sc);
+  // Voz natural pero con dirección ([VOZ INTENSA]…) o con *énfasis*: estilo neutro mínimo para aplicarlos.
+  const settings = base ? directed(base, sc) : (hasDirection(sc) && ((sc.voice ?? "normal") !== "normal" || (sc.speed && sc.speed !== "normal") || sc.intensity !== 50)) || emph.length ? neutral() : null;
+  let out = settings ? await styleRaw(raw, settings, { ...styleOpts(), emph }) : raw;
   out = padBuffer(out, sc?.pauseBefore ?? 0, sc?.pauseAfter ?? 0);
   return { wav: encodeWav(out), duration: out.duration };
 }
@@ -1472,6 +1484,7 @@ async function recordVoice(pending) {
         const raw = await recordRaw(cap, sc.narration, voice, { emphasis: studio().emphasis, silentMsg: SILENT_MSG, check: checkStop });
         const { wav, duration } = await styledFromRaw(raw, "browser", sc);
         sc.raw = encodeWav(raw);
+        sc.rawEmph = raw.emph ?? [];
         sc.styleKey = fullKey(sc);
         sc.recordedText = sc.narration;
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
