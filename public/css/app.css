@@ -217,3 +217,14 @@ label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer
 @media (max-width: 700px) { .studio-grid { grid-template-columns: 1fr; } .studio-head { flex-direction: column; } }
 a.btn { display: inline-block; text-decoration: none; }
 a.btn.disabled { opacity: 0.5; pointer-events: none; }
+
+/* Mi voz: teleprompter */
+.mine-box { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); margin: 8px 0; }
+.mine-box > div:first-child { display: grid; gap: 2px; }
+.field.inline { display: flex; align-items: center; gap: 8px; margin: 0; }
+.field.inline select { min-width: 220px; }
+.prompter { border: 1px solid rgba(255, 99, 99, 0.45); border-radius: 14px; padding: 16px; margin: 10px 0; background: rgba(0, 0, 0, 0.25); }
+.prompter-text { font-size: 26px; line-height: 1.45; margin: 12px 0; font-family: "Playfair Display", Georgia, serif; }
+.meter { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #6fd39b, #f3c969, #ff6b6b); transition: width 80ms linear; }
+@media (max-width: 700px) { .prompter-text { font-size: 20px; } .field.inline { flex-wrap: wrap; } }

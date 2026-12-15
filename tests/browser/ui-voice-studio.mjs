@@ -107,7 +107,7 @@ r.naturalHidesEmotion = await page.$eval("#in-sam-emotion", (e) => e.closest(".f
 await page.selectOption("#in-sam-style", "filosofica");
 // Audio propio con estilo.
 await page.click(".tab[data-method=manual]");
-await page.check("#in-style-mine");
+await page.selectOption("#in-mine-style", "calida");
 await page.setInputFiles(".scene .scene-file >> nth=1", "/home/claude/filosofia-video/tests/browser/voice.mp3").catch((e) => (r.uploadErr = e.message.slice(0, 120)));
 await page.waitForTimeout(2500);
 r.mineStatus = await page.textContent("#voice-status");

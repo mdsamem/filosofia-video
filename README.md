@@ -54,6 +54,14 @@ Un solo paso: eliges la voz (Documental, Filosófica profunda —predeterminada�
 - **⚡ Hacer todo automático**: guion → imágenes → voz → video MP4.
 - Son estilos **originales**: no imitan a ninguna persona real. Grabar requiere Windows/Chromebook (“Toda la pantalla” + “Compartir también el audio del sistema”).
 
+## Mi voz (teleprompter)
+
+En **🎙 Mi voz / sin voz**, **🎙 Grabar mi voz** abre un teleprompter: muestra el texto de cada escena en grande, grabas con el micrófono y das **Siguiente** (barra espaciadora); **↺ Repetir esta** y **■ Terminar** (Esc). Funciona en cualquier computadora (también Mac). La grabación original se guarda y **“Después, transformar mi voz en”** aplica cualquier voz de estudio (con la emoción, velocidad y pausas de Voces Estudio SAM) sin volver a grabar.
+
+## Exportación robusta
+
+El MP4 se dibuja en un lienzo de memoria normal (no de la tarjeta de video) y, si el navegador pierde el lienzo (“Failed to construct 'VideoFrame': Invalid source state”), se rehace y continúa. Se guardan pocas imágenes preparadas a la vez y se pide al equipo no suspender la pantalla durante la exportación.
+
 ## Pruebas
 
 ```bash

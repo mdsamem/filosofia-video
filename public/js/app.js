@@ -25,7 +25,7 @@ let mixed = null;
 let raf = 0;
 let exportAbort = null;
 let busy = false;
-const DEFAULT_STUDIO = { style: "filosofica", emotion: "reflexiva", speed: 1, pauses: 1, auto: true, emphasis: true, breaths: true, variable: true, mine: false };
+const DEFAULT_STUDIO = { style: "filosofica", emotion: "reflexiva", speed: 1, pauses: 1, auto: true, emphasis: true, breaths: true, variable: true, mineStyle: "" };
 
 const uid = () => (crypto.randomUUID?.() ?? String(Date.now() + Math.random()));
 const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
@@ -897,7 +897,7 @@ function setAudio(sc, blob, kind, duration, voiceKey = null) {
   updateMeta();
   persist();
 }
-/** Grabación o archivo propio: se decodifica para conocer su duración. */
+/** Grabación o archivo propio: se guarda el original y se aplica el estilo elegido para tu voz. */
 async function useAudio(sc, blob, kind) {
   let buf;
   try {
@@ -906,10 +906,25 @@ async function useAudio(sc, blob, kind) {
     throw new Error("No se pudo leer ese audio. Usa MP3, WAV, M4A u OGG.");
   }
   if (buf.duration < 0.3) throw new Error("La grabación quedó vacía. Intenta de nuevo.");
-  const styled = await styleMine(blob).catch(() => null);
-  if (styled) return (setAudio(sc, styled.blob, kind, styled.duration), setStatus("voice-status", "Guardado con el estilo de voz elegido."));
-  setAudio(sc, blob, kind, buf.duration);
-  setStatus("voice-status", kind === "mic" ? "Grabación guardada." : "Audio guardado.");
+  let raw = buf, rawBlob = blob;
+  if (kind === "mic") {
+    // Se quitan los silencios del principio y del final (al dar clic para empezar y terminar).
+    const [a, b] = trimSilence(buf, 0.006);
+    if (b - a < buf.sampleRate * 0.3) throw new Error("No se oyó tu voz. Revisa el micrófono e intenta de nuevo.");
+    raw = new AudioBuffer({ numberOfChannels: 1, length: b - a, sampleRate: buf.sampleRate });
+    raw.copyToChannel(buf.getChannelData(0).subarray(a, b), 0);
+    rawBlob = encodeWav(raw);
+  }
+  sc.raw = rawBlob;
+  let out = { wav: blob, duration: buf.duration };
+  if (kind === "mic" || mineSettings()) {
+    try { out = await styledFromRaw(raw, kind); } catch (e) { console.warn("estilo", e); }
+  }
+  setAudio(sc, out.wav, kind, out.duration);
+  sc.styleKey = mineKey();
+  persist();
+  const st = studio().mineStyle;
+  setStatus("voice-status", `${kind === "mic" ? "Grabación guardada" : "Audio guardado"}${st ? ` con “${presetById(st).name.replace(/^🎙️\s*/, "")}”` : ""}.`);
 }
 // ── Tono de la voz ────────────────────────────────────────────────
 function updateDeepLabel() {
@@ -1028,7 +1043,9 @@ $("in-try-text").addEventListener("input", () => { try { localStorage.setItem("f
 const SAMPLE_LINE = "Desde los griegos, la filosofía comienza con el *asombro*. Y quizá pensar sea aprender a mirar de nuevo.";
 function studioOf(p) {
   // Proyectos anteriores sin ajustes: voz natural, como estaban.
-  return { ...DEFAULT_STUDIO, ...(p?.studio ?? { style: "" }) };
+  const st = { ...DEFAULT_STUDIO, ...(p?.studio ?? { style: "" }) };
+  if (p?.studio?.mine && !("mineStyle" in p.studio)) st.mineStyle = st.style; // casilla anterior
+  return st;
 }
 const studio = () => studioOf(project);
 /** Ajustes de voz del estilo elegido, o null si es la voz natural sin procesar. */
@@ -1045,8 +1062,9 @@ function studioLabels() {
   document.querySelector(".field.tone").hidden = true; // el tono ahora lo da cada voz de estudio
 }
 $("in-sam-style").innerHTML = VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="">Natural (sin estilo)</option>`;
+$("in-mine-style").innerHTML = `<option value="">Mi voz tal cual (solo limpieza)</option>` + VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
 $("in-sam-emotion").innerHTML = EMOTIONS.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
-const STUDIO_FIELDS = { style: "in-sam-style", emotion: "in-sam-emotion", speed: "in-sam-speed", pauses: "in-sam-pauses", auto: "in-sam-auto", emphasis: "in-sam-emphasis", breaths: "in-sam-breaths", variable: "in-sam-variable", mine: "in-style-mine" };
+const STUDIO_FIELDS = { style: "in-sam-style", emotion: "in-sam-emotion", speed: "in-sam-speed", pauses: "in-sam-pauses", auto: "in-sam-auto", emphasis: "in-sam-emphasis", breaths: "in-sam-breaths", variable: "in-sam-variable", mineStyle: "in-mine-style" };
 function applyStudio() {
   const st = studio();
   for (const [k, id] of Object.entries(STUDIO_FIELDS)) {
@@ -1069,9 +1087,20 @@ for (const [k, id] of Object.entries(STUDIO_FIELDS)) {
 }
 // La voz se graba UNA vez con Google español (natural) y el estilo se aplica después, al instante.
 const styleOpts = () => { const st = studio(); return { pauses: st.pauses, autoPauses: st.auto, breaths: st.breaths, variable: st.variable }; };
-/** Grabación natural → audio con el estilo actual (o natural tal cual). */
-async function styledFromRaw(raw) {
-  const settings = styleSettings();
+const isMine = (kind) => kind === "mic" || kind === "file";
+/** Ajustes para tu propia voz (o null = tal cual). Comparte emoción, velocidad y pausas. */
+function mineSettings() {
+  const st = studio();
+  return st.mineStyle ? voiceSettings(st.mineStyle, st.emotion, st.speed) : null;
+}
+const mineKey = () => {
+  const st = studio();
+  return st.mineStyle ? `mine-${st.mineStyle}-${st.emotion}-${st.speed}-${st.pauses}-${+st.auto}${+st.breaths}${+st.variable}` : "mine-natural";
+};
+const keyFor = (kind) => (isMine(kind) ? mineKey() : styleKey());
+/** Grabación original → audio con el estilo actual (o tal cual). */
+async function styledFromRaw(raw, kind = "browser") {
+  const settings = isMine(kind) ? mineSettings() : styleSettings();
   const out = settings ? await styleRaw(raw, settings, styleOpts()) : raw;
   return { wav: encodeWav(out), duration: out.duration };
 }
@@ -1120,22 +1149,26 @@ function scheduleRestyle() {
   restyleGen++;
   restyleTimer = setTimeout(() => restyleAll(), 450);
 }
-const needsRestyle = () => allScenes().filter((x) => x.raw && kindOf(x) === "browser" && x.styleKey !== styleKey());
+const needsRestyle = () => allScenes().filter((x) => x.raw && (kindOf(x) === "browser" || isMine(kindOf(x))) && x.styleKey !== keyFor(kindOf(x)));
 function restyleAll() {
   if (restyleRun) return restyleRun.then(() => (needsRestyle().length ? restyleAll() : true));
   const todo = needsRestyle();
   if (!todo.length || !project) return Promise.resolve(true);
-  const gen = restyleGen, key = styleKey(), name = studio().style ? presetById(studio().style).name.replace(/^🎙️\s*/, "") : "voz natural";
+  const gen = restyleGen;
+  const onlyMine = todo.every((x) => isMine(kindOf(x)));
+  const pick = onlyMine ? studio().mineStyle : studio().style;
+  const name = pick ? presetById(pick).name.replace(/^🎙️\s*/, "") : onlyMine ? "tu voz tal cual" : "voz natural";
   restyleRun = (async () => {
     let n = 0;
     for (const sc of todo) {
       if (gen !== restyleGen) break; // cambiaste otra vez el estilo: empieza de nuevo
       setStatus("voice-status", `🎨 Aplicando “${name}”… escena ${++n} de ${todo.length}`);
       try {
+        const kind = kindOf(sc), key = keyFor(kind);
         const raw = await decode(sc.raw);
-        const { wav, duration } = await styledFromRaw(raw);
+        const { wav, duration } = await styledFromRaw(raw, kind);
         if (gen !== restyleGen) break;
-        setAudio(sc, wav, "browser", duration, sc.voiceKey);
+        setAudio(sc, wav, kind, duration, sc.voiceKey);
         sc.styleKey = key;
       } catch (e) {
         console.warn("estilo", e);
@@ -1145,14 +1178,6 @@ function restyleAll() {
     if (gen === restyleGen) setStatus("voice-status", `✓ Voz “${name}” aplicada a ${n} escena(s), sin volver a grabar.`);
   })().finally(() => (restyleRun = null));
   return restyleRun.then(() => (gen !== restyleGen ? restyleAll() : true));
-}
-/** Estilo para tus grabaciones: ecualización, compresión y sala, sin cambiar tono ni ritmo. */
-async function styleMine(blob) {
-  const settings = styleSettings();
-  if (!studio().mine || !settings) return null;
-  const take = await decode(blob);
-  const out = await renderNarration([{ type: "speech", take, gain: 1 }], { ...settings, shift: 1 });
-  return { blob: encodeWav(out), duration: out.duration };
 }
 // ↓ Narración completa: todas las escenas seguidas + la música del paso 4.
 async function narrationBuffer() {
@@ -1270,6 +1295,123 @@ async function fillSilent() {
 }
 $("btn-silent").addEventListener("click", fillSilent);
 $("btn-silent-2").addEventListener("click", fillSilent);
+
+// ── Mi voz: teleprompter (grabar todas las escenas seguidas con el micrófono) ──
+let prompter = null;
+async function startPrompter() {
+  if (busy || prompter || !project) return;
+  const all = allScenes().filter((x) => (x.narration ?? "").trim());
+  if (!all.length) return alertStatus("voice-status", "Primero genera el guion.");
+  const missing = all.filter((x) => !x.audio || kindOf(x) === "silent");
+  const list = missing.length ? missing : all;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    return alertStatus("voice-status", e?.name === "NotAllowedError" ? "El navegador no dio permiso al micrófono. Permítelo en el candado de la barra de direcciones." : "No se encontró un micrófono.");
+  }
+  stopAllSounds();
+  const ac = new AudioContext();
+  const an = ac.createAnalyser();
+  an.fftSize = 1024;
+  ac.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  let raf = 0;
+  const meter = () => {
+    an.getFloatTimeDomainData(buf);
+    let m = 0;
+    for (const x of buf) m = Math.max(m, Math.abs(x));
+    $("prompter-level").style.width = `${Math.min(100, m * 140)}%`;
+    raf = requestAnimationFrame(meter);
+  };
+  meter();
+  const saving = [];
+  prompter = { i: 0, list, mr: null, chunks: [], t0: 0, tick: 0, discard: false };
+  $("prompter").hidden = false;
+  $("btn-mine-record").disabled = true;
+  $("prompter").scrollIntoView({ behavior: "smooth", block: "center" });
+
+  const begin = () => {
+    const sc = list[prompter.i];
+    $("prompter-pos").textContent = `Escena ${prompter.i + 1} de ${list.length}`;
+    $("prompter-text").textContent = sc.narration.replace(/\*/g, "").replace(/\[pausa[^\]]*\]/gi, "…");
+    $("prompter-next").textContent = prompter.i === list.length - 1 ? "✓ Terminar y guardar" : "✓ Siguiente escena";
+    const mr = new MediaRecorder(stream);
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    prompter.mr = mr;
+    prompter.t0 = Date.now();
+    clearInterval(prompter.tick);
+    prompter.tick = setInterval(() => ($("prompter-state").textContent = `● Grabando ${Math.round((Date.now() - prompter.t0) / 1000)} s`), 250);
+    mr.onstop = () => {
+      if (mr._discard) return;
+      const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+      // Se guarda en segundo plano mientras ya lees la siguiente escena.
+      saving.push(useAudio(sc, blob, "mic").catch((e) => alertStatus("voice-status", `Escena ${list.indexOf(sc) + 1}: ${e.message}`)));
+    };
+    mr.start();
+  };
+  const finishRecorder = () => new Promise((r) => {
+    const mr = prompter.mr;
+    if (!mr || mr.state === "inactive") return r();
+    const prev = mr.onstop;
+    mr.onstop = () => { prev?.(); r(); };
+    // pequeño margen para no cortar la última palabra
+    setTimeout(() => mr.state !== "inactive" && mr.stop(), 350);
+  });
+  const close = async () => {
+    clearInterval(prompter.tick);
+    cancelAnimationFrame(raf);
+    stream.getTracks().forEach((t) => t.stop());
+    try { ac.close(); } catch {}
+    document.removeEventListener("keydown", keys, true);
+    $("prompter").hidden = true;
+    $("btn-mine-record").disabled = false;
+    const n = prompter.list.length;
+    prompter = null;
+    setStatus("voice-status", "Guardando tus grabaciones…");
+    await Promise.all(saving);
+    renderScript();
+    const done = list.filter((x) => kindOf(x) === "mic").length;
+    setStatus("voice-status", `✓ ${done} de ${n} escena(s) con tu voz. Puedes cambiar “Después, transformar mi voz en” sin volver a grabar.`);
+    updateGenerateLabel();
+  };
+  const next = async () => {
+    if (!prompter || prompter.busy) return;
+    prompter.busy = true;
+    await finishRecorder();
+    prompter.busy = false;
+    if (!prompter) return;
+    if (++prompter.i >= list.length) return close();
+    begin();
+  };
+  const redo = () => {
+    if (!prompter?.mr) return;
+    prompter.mr._discard = true;
+    if (prompter.mr.state !== "inactive") prompter.mr.stop();
+    begin();
+  };
+  const end = async () => {
+    if (!prompter || prompter.busy) return;
+    prompter.busy = true;
+    // Lo que llevas de la escena actual se guarda si dura más de 1 s.
+    if (Date.now() - prompter.t0 < 1000 && prompter.mr) { prompter.mr._discard = true; prompter.mr.stop(); }
+    else await finishRecorder();
+    close();
+  };
+  const keys = (e) => {
+    if (!prompter || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? "")) return;
+    if (e.code === "Space") { e.preventDefault(); e.stopPropagation(); next(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(); }
+  };
+  document.addEventListener("keydown", keys, true);
+  prompter.next = next; prompter.redo = redo; prompter.end = end;
+  begin();
+}
+$("btn-mine-record").addEventListener("click", startPrompter);
+$("prompter-next").addEventListener("click", () => prompter?.next());
+$("prompter-redo").addEventListener("click", () => prompter?.redo());
+$("prompter-end").addEventListener("click", () => prompter?.end());
 function markAllStale() {
   updateGenerateLabel();
 }

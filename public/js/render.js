@@ -40,7 +40,7 @@ function vignette(ctx, W, H) {
   let v = vignettes.get(ctx);
   if (!v || v.width !== W) {
     v = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H });
-    const c = v.getContext("2d");
+    const c = v.getContext("2d", { willReadFrequently: true });
     const g = c.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.95);
     g.addColorStop(0, "rgba(0,0,0,0)");
     g.addColorStop(1, "rgba(0,0,0,0.6)");
@@ -78,16 +78,25 @@ function background(ctx, W, H, mood, seed, t, alpha) {
 }
 
 // ── Imágenes de escena ───────────────────────────────────────────────
-const composites = new WeakMap();
+// Imágenes ya ajustadas al cuadro. Se guardan pocas (las de las escenas cercanas) y en memoria
+// normal: guardar decenas en la tarjeta de video hacía que el navegador perdiera lienzos.
+const composites = new Map(); // "WxH" + imagen → lienzo
+const MAX_COMPOSITES = 6;
+const imgIds = new WeakMap();
+let nextImgId = 1;
 const mkCanvas = (w, h) => (typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h }));
 /** Imagen ajustada al cuadro (se hace una vez por tamaño). Si la forma no coincide,
  *  se muestra completa sobre una copia desenfocada de sí misma, en vez de recortarla. */
 function composite(img, W, H) {
-  let byImg = composites.get(img);
-  if (!byImg) composites.set(img, (byImg = new Map()));
-  const key = `${W}x${H}`;
-  if (byImg.has(key)) return byImg.get(key);
-  const c = mkCanvas(W, H), g = c.getContext("2d");
+  if (!imgIds.has(img)) imgIds.set(img, nextImgId++);
+  const key = `${imgIds.get(img)}:${W}x${H}`;
+  const hit = composites.get(key);
+  if (hit) {
+    composites.delete(key); // la más reciente va al final
+    composites.set(key, hit);
+    return hit;
+  }
+  const c = mkCanvas(W, H), g = c.getContext("2d", { willReadFrequently: true });
   const iw = img.width, ih = img.height;
   const cover = Math.max(W / iw, H / ih), contain = Math.min(W / iw, H / ih);
   const ratio = iw / ih / (W / H);
@@ -95,7 +104,7 @@ function composite(img, W, H) {
     g.drawImage(img, (W - iw * cover) / 2, (H - ih * cover) / 2, iw * cover, ih * cover);
   } else {
     const sw = Math.max(1, Math.round(W / 16)), sh = Math.max(1, Math.round(H / 16));
-    const small = mkCanvas(sw, sh), sg = small.getContext("2d");
+    const small = mkCanvas(sw, sh), sg = small.getContext("2d", { willReadFrequently: true });
     sg.drawImage(img, (sw - iw * cover / 16) / 2, (sh - ih * cover / 16) / 2, iw * cover / 16, ih * cover / 16);
     g.imageSmoothingQuality = "high";
     g.filter = "blur(6px)";
@@ -105,7 +114,8 @@ function composite(img, W, H) {
     g.fillRect(0, 0, W, H);
     g.drawImage(img, (W - iw * contain) / 2, (H - ih * contain) / 2, iw * contain, ih * contain);
   }
-  byImg.set(key, c);
+  composites.set(key, c);
+  while (composites.size > MAX_COMPOSITES) composites.delete(composites.keys().next().value);
   return c;
 }
 

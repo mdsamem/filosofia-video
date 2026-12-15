@@ -66,8 +66,32 @@ export async function exportMp4({ tl, audio, intro = null, outro = null, width =
   });
   aenc.configure(acfg);
 
-  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height) : Object.assign(document.createElement("canvas"), { width, height });
-  const ctx = canvas.getContext("2d", { alpha: false });
+  // Lienzo en memoria normal (willReadFrequently), no en la tarjeta de video: en videos largos el
+  // navegador “perdía” el lienzo de la GPU y VideoFrame fallaba con “Invalid source state”.
+  const mk = () => {
+    const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height) : Object.assign(document.createElement("canvas"), { width, height });
+    return [c, c.getContext("2d", { alpha: false, willReadFrequently: true })];
+  };
+  let [canvas, ctx] = mk();
+  const draw = async (t) => {
+    if (t < introDur) await drawClip(ctx, width, height, intro.video, t);
+    else if (t >= mainEnd && outro) await drawClip(ctx, width, height, outro.video, Math.min(t - mainEnd, outro.duration - 0.02));
+    else drawFrame(ctx, width, height, tl, Math.min(t - introDur, tl.total - 0.001));
+  };
+  /** Cuadro de video; si el lienzo se perdió, se rehace y se usa una copia de sus píxeles. */
+  const makeFrame = async (t, init) => {
+    try {
+      return new VideoFrame(canvas, init);
+    } catch {
+      [canvas, ctx] = mk();
+      await draw(t);
+      const px = ctx.getImageData(0, 0, width, height);
+      return new VideoFrame(px.data, { ...init, format: "RGBA", codedWidth: width, codedHeight: height });
+    }
+  };
+  // Evita que la computadora se suspenda o apague la pantalla durante la exportación.
+  let wake = null;
+  try { wake = await navigator.wakeLock?.request("screen"); } catch {}
   const introDur = intro?.duration ?? 0;
   const mainEnd = introDur + tl.total;
   const frames = Math.ceil((mainEnd + (outro?.duration ?? 0)) * FPS);
@@ -76,14 +100,13 @@ export async function exportMp4({ tl, audio, intro = null, outro = null, width =
   let audioPos = 0;
   const left = audio.getChannelData(0), right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left;
 
+  try {
   for (let f = 0; f < frames; f++) {
     if (signal?.aborted) throw new DOMException("Exportación cancelada", "AbortError");
     if (failure) throw failure;
     const t = f / FPS;
-    if (t < introDur) await drawClip(ctx, width, height, intro.video, t);
-    else if (t >= mainEnd && outro) await drawClip(ctx, width, height, outro.video, Math.min(t - mainEnd, outro.duration - 0.02));
-    else drawFrame(ctx, width, height, tl, Math.min(t - introDur, tl.total - 0.001));
-    const frame = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+    await draw(t);
+    const frame = await makeFrame(t, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
     venc.encode(frame, { keyFrame: f % (FPS * 2) === 0 });
     frame.close();
     // Audio entrelazado: lo que corresponde hasta este fotograma.
@@ -98,17 +121,21 @@ export async function exportMp4({ tl, audio, intro = null, outro = null, width =
       ad.close();
       audioPos += n;
     }
-    if (venc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
+    // No acumular cuadros en memoria si el codificador va más lento.
+    while (venc.encodeQueueSize > 8 && !failure) await new Promise((r) => setTimeout(r, 4));
     if (f % 15 === 0) {
       onProgress?.(f / frames);
       await new Promise((r) => setTimeout(r, 0));
     }
   }
-  await venc.flush();
-  await aenc.flush();
-  if (failure) throw failure;
-  venc.close();
-  aenc.close();
+    await venc.flush();
+    await aenc.flush();
+    if (failure) throw failure;
+  } finally {
+    try { venc.state !== "closed" && venc.close(); } catch {}
+    try { aenc.state !== "closed" && aenc.close(); } catch {}
+    try { await wake?.release(); } catch {}
+  }
   onProgress?.(1);
   return new Blob([writer.finalize()], { type: "video/mp4" });
 }

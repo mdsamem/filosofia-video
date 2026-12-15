@@ -153,11 +153,29 @@
         </div>
         <div class="tab-panel" data-panel="manual" hidden>
           <ul class="voice-help muted small">
-            <li><b>🎙 Grabar</b> en cada escena: lee tú el texto con el micrófono (clic para empezar y para terminar).</li>
+            <li><b>🎙</b> en cada escena: grabar o repetir solo esa escena (clic para empezar y para terminar).</li>
             <li><b>📁 Subir</b> en cada escena: un audio tuyo (por ejemplo la voz de anciano exportada de CapCut).</li>
             <li><b>Solo texto</b>: sin voz; el texto sale como subtítulos al ritmo de lectura, con música.</li>
           </ul>
-          <label class="check"><input id="in-style-mine" type="checkbox" /> Dar el estilo de voz elegido en “Voces Estudio SAM” (ecualización, compresión, sala) a mis grabaciones y audios subidos</label>
+          <div class="mine-box">
+            <div><b>🎙 Grabar mi voz directamente</b><span class="muted small">Modo teleprompter: la app te muestra el texto de cada escena en grande; lo lees y das <b>Siguiente</b> (o la barra espaciadora). Funciona en cualquier computadora, también Mac.</span></div>
+            <div class="row" style="margin-top:0">
+              <button id="btn-mine-record" class="btn primary" type="button">🎙 Grabar mi voz</button>
+              <label class="field inline"><span>Después, transformar mi voz en</span><select id="in-mine-style"></select></label>
+            </div>
+            <p class="muted small">Tu grabación original se guarda: puedes cambiar este estilo cuando quieras (y la emoción, velocidad y pausas de “Voces Estudio SAM”) sin volver a grabar.</p>
+          </div>
+          <div id="prompter" class="prompter" hidden>
+            <div class="row between"><b id="prompter-pos"></b><span id="prompter-state" class="muted small"></span></div>
+            <p id="prompter-text" class="prompter-text"></p>
+            <div class="meter"><div id="prompter-level"></div></div>
+            <div class="row">
+              <button id="prompter-next" class="btn primary big" type="button">✓ Siguiente escena</button>
+              <button id="prompter-redo" class="btn" type="button">↺ Repetir esta</button>
+              <button id="prompter-end" class="btn danger" type="button">■ Terminar</button>
+            </div>
+            <p class="muted small">Barra espaciadora = siguiente · Esc = terminar. Habla cerca del micrófono, en un lugar sin eco.</p>
+          </div>
           <div class="row"><button id="btn-silent" class="btn" type="button">Completar las que faltan con solo texto</button></div>
         </div>
 
