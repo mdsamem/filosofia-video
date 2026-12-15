@@ -85,14 +85,24 @@ r.wavName = wav.suggestedFilename();
 const [mp3] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#btn-narr-mp3")]);
 r.mp3Name = mp3.suggestedFilename();
 r.lame = await page.evaluate(() => window.__lame);
-// Cambiar la emoción pide volver a grabar todas las escenas.
-await page.selectOption("#in-sam-emotion", "intensa");
-r.labelAfterEmotion = await page.textContent("#btn-generate");
+// Cambiar voz o emoción se aplica al instante a la grabación natural, SIN volver a grabar.
+const spokenBefore = await page.evaluate(() => window.__spoken.length);
+r.durBefore = await page.textContent("#voice-meta");
+await page.selectOption("#in-sam-style", "militar");
+await page.selectOption("#in-sam-emotion", "motivadora");
+await page.waitForFunction(() => /aplicada a/.test(document.getElementById("voice-status").textContent), null, { timeout: 60000, polling: 250 });
+r.restyleStatus = await page.textContent("#voice-status");
+r.restyleNoRecord = (await page.evaluate(() => window.__spoken.length)) === spokenBefore;
+r.labelAfterRestyle = await page.textContent("#btn-generate");
+await page.selectOption("#in-sam-style", "sabio");
 await page.selectOption("#in-sam-emotion", "reflexiva");
-r.labelBack = await page.textContent("#btn-generate");
+await page.waitForFunction(() => /Voz del sabio.*aplicada/.test(document.getElementById("voice-status").textContent), null, { timeout: 60000, polling: 250 });
+r.sabioStatus = await page.textContent("#voice-status");
+await page.selectOption("#in-sam-style", "filosofica");
+await page.waitForFunction(() => /filosófica.*aplicada/.test(document.getElementById("voice-status").textContent), null, { timeout: 60000, polling: 250 });
 // Natural: aparece el tono y se ocultan los controles de estilo.
 await page.selectOption("#in-sam-style", "");
-r.naturalTone = !(await page.$eval(".field.tone", (e) => e.hidden));
+r.naturalToneStillHidden = await page.$eval(".field.tone", (e) => e.hidden);
 r.naturalHidesEmotion = await page.$eval("#in-sam-emotion", (e) => e.closest(".field").hidden);
 await page.selectOption("#in-sam-style", "filosofica");
 // Audio propio con estilo.

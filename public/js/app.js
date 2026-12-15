@@ -9,7 +9,7 @@ import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteAsset, deleteProject, getAsset, getProject, listProjects, saveProject, setAsset } from "./store.js";
 import { buildTimeline, fmtTime } from "./timeline.js";
-import { cleanTake, EMOTIONS, encodeMp3, encodeStereoWav, OUT_RATE, planScript, presetById, renderNarration, speechCount, speechOpts, VOICE_PRESETS, voiceSettings } from "./voicestudio.js";
+import { EMOTIONS, RAW_OPTS, recordRaw, styleRaw, encodeMp3, encodeStereoWav, OUT_RATE, presetById, renderNarration, VOICE_PRESETS, voiceSettings } from "./voicestudio.js";
 
 const $ = (id) => document.getElementById(id);
 // Ritmo de lectura de las voces del navegador (para estimar la duración) y de lectura en pantalla (solo texto).
@@ -170,10 +170,21 @@ async function openProject(id) {
   renderClips();
   $("in-title").value = project.title;
   $("download").innerHTML = "";
+  migrateNaturalVoices();
   renderScript();
   applyStudio();
   applyMethod();
   await refreshList();
+  scheduleRestyle();
+}
+/** Videos anteriores: la voz natural ya grabada sirve de base para los estilos (sin volver a grabar). */
+function migrateNaturalVoices() {
+  for (const sc of allScenes()) {
+    if (sc.raw || kindOf(sc) !== "browser" || !sc.audio || !sc.voiceKey || /:rawe?$/.test(sc.voiceKey) || sc.voiceKey.includes(":sam-")) continue;
+    sc.raw = sc.audio;
+    sc.voiceKey = `${sc.voiceKey.slice(0, sc.voiceKey.lastIndexOf(":"))}:raw`;
+    sc.styleKey = "natural";
+  }
 }
 
 const persist = debounce(() => project && saveProject(project).then(refreshList), 500);
@@ -982,7 +993,7 @@ $("btn-try-browser").addEventListener("click", async () => {
     stopAllSounds();
     $("btn-stop-sound").hidden = false;
     setStatus("voice-status", "Escuchando la voz del navegador… (Esc para detener)");
-    await say(tryText().replace(/\*/g, ""), pickedBrowserVoice(), Number($("in-deep").value));
+    await say(tryText().replace(/\*/g, ""), pickedBrowserVoice(), 1, RAW_OPTS);
     setStatus("voice-status", "Así suena. Si te gusta, da clic en “Grabar con esta voz”.");
   } catch (e) {
     alertStatus("voice-status", e.message);
@@ -1025,14 +1036,13 @@ function styleSettings() {
   const st = studio();
   return st.style ? voiceSettings(st.style, st.emotion, st.speed) : null;
 }
-const planOpts = (st, settings) => ({ pauses: st.pauses, pauseMul: settings.pause, autoPauses: st.auto, emphasis: st.emphasis, breaths: st.breaths, variable: st.variable });
 function studioLabels() {
   const st = studio();
-  $("sam-style-desc").textContent = st.style ? presetById(st.style).desc : "La voz del navegador tal cual, con el tono del deslizador.";
+  $("sam-style-desc").textContent = st.style ? presetById(st.style).desc : "Google español tal cual, sin estilo.";
   $("sam-speed-label").textContent = st.speed < 0.97 ? `más lenta (${Math.round(st.speed * 100)} %)` : st.speed > 1.03 ? `más rápida (${Math.round(st.speed * 100)} %)` : "normal";
   $("sam-pauses-label").textContent = st.pauses < 0.9 ? "cortas" : st.pauses > 1.4 ? "muy largas" : st.pauses > 1.1 ? "largas" : "normales";
   document.querySelectorAll(".studio-only").forEach((el) => (el.hidden = !st.style));
-  document.querySelector(".field.tone").hidden = !!st.style;
+  document.querySelector(".field.tone").hidden = true; // el tono ahora lo da cada voz de estudio
 }
 $("in-sam-style").innerHTML = VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="">Natural (sin estilo)</option>`;
 $("in-sam-emotion").innerHTML = EMOTIONS.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
@@ -1053,50 +1063,88 @@ for (const [k, id] of Object.entries(STUDIO_FIELDS)) {
     project.studio = { ...studio(), [k]: el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value };
     studioLabels();
     persist();
+    scheduleRestyle();
     updateGenerateLabel();
   });
 }
-/** Graba el texto frase por frase con la captura abierta y le aplica el estilo. */
-async function recordStyled(cap, text, voice, settings, onSentence) {
-  const plan = planScript(text, planOpts(studio(), settings));
-  const total = speechCount(plan);
-  if (!total) throw new Error("Una escena no tiene texto para narrar.");
-  let j = 0;
-  for (const seg of plan) {
-    if (seg.type !== "speech") continue;
-    checkStop();
-    if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
-    onSentence?.(++j, total);
-    const rec = await cap.record(seg.text, voice, 0.9, speechOpts(settings, seg.mul));
-    checkStop();
-    seg.take = await cleanTake(rec, SILENT_MSG);
-  }
-  const out = await renderNarration(plan, settings);
+// La voz se graba UNA vez con Google español (natural) y el estilo se aplica después, al instante.
+const styleOpts = () => { const st = studio(); return { pauses: st.pauses, autoPauses: st.auto, breaths: st.breaths, variable: st.variable }; };
+/** Grabación natural → audio con el estilo actual (o natural tal cual). */
+async function styledFromRaw(raw) {
+  const settings = styleSettings();
+  const out = settings ? await styleRaw(raw, settings, styleOpts()) : raw;
   return { wav: encodeWav(out), duration: out.duration };
 }
-/** ▶ Probar con estilo: graba una frase de muestra, le da el estilo y la reproduce. */
+// Una sola autorización para compartir sirve para ▶ Probar y ⏺ Grabar voz.
+let liveCap = null;
+async function getCapture(msg) {
+  if (liveCap?.active()) return liveCap;
+  setStatus("voice-status", msg);
+  liveCap = await startCapture();
+  return liveCap;
+}
+function closeCapture() { try { liveCap?.stop(); } catch {} liveCap = null; }
+let tryRaw = null; // { key, raw } — la frase de prueba ya grabada
+/** ▶ Probar con estilo: graba la frase de prueba una vez; cambiar de estilo ya no vuelve a grabar. */
 async function tryStudioVoice() {
   if (busy) return;
   const voice = pickedBrowserVoice();
   if (!voice) return alertStatus("voice-status", "Elige una voz base del navegador.");
-  if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz”.");
   stopAllSounds();
+  const text = tryText();
+  const key = `${$("in-browser-voice").value}|${studio().emphasis}|${text}`;
   await withBusy(async () => {
-    let cap;
     try {
-      setStatus("voice-status", "Para probar el estilo: comparte “Toda la pantalla” con “Compartir también el audio del sistema”.");
-      cap = await startCapture();
-      const { wav } = await recordStyled(cap, tryText(), voice, styleSettings(), (j, n) => setStatus("voice-status", `Probando el estilo… frase ${j} de ${n}`));
-      cap.stop(); cap = null;
+      if (tryRaw?.key !== key) {
+        if (!systemAudioPossible()) throw new Error("En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz”.");
+        const cap = await getCapture("Para probar: comparte “Toda la pantalla” con “Compartir también el audio del sistema” (solo una vez).");
+        setStatus("voice-status", "Grabando la frase de prueba con Google español…");
+        const raw = await recordRaw(cap, text, voice, { emphasis: studio().emphasis, silentMsg: SILENT_MSG, check: checkStop });
+        tryRaw = { key, raw };
+      }
+      setStatus("voice-status", "Aplicando el estilo…");
+      const { wav } = await styledFromRaw(tryRaw.raw);
       playClip(wav, null);
-      setStatus("voice-status", `Así suena “${presetById(studio().style).name}”. Si te gusta, da clic en “⏺ Grabar voz”.`);
+      setStatus("voice-status", `Así suena “${presetById(studio().style).name.replace(/^🎙️\s*/, "")}”. Cambia de voz o emoción y vuelve a dar ▶ Probar: ya no se graba de nuevo.`);
     } catch (e) {
       alertStatus("voice-status", e instanceof Stopped ? "Detenido." : e.message);
     } finally {
-      cap?.stop();
       try { speechSynthesis.cancel(); } catch {}
     }
   });
+}
+// Re-aplicar el estilo a las escenas ya grabadas (sin volver a grabar).
+let restyleTimer = null, restyleRun = null, restyleGen = 0;
+function scheduleRestyle() {
+  clearTimeout(restyleTimer);
+  restyleGen++;
+  restyleTimer = setTimeout(() => restyleAll(), 450);
+}
+const needsRestyle = () => allScenes().filter((x) => x.raw && kindOf(x) === "browser" && x.styleKey !== styleKey());
+function restyleAll() {
+  if (restyleRun) return restyleRun.then(() => (needsRestyle().length ? restyleAll() : true));
+  const todo = needsRestyle();
+  if (!todo.length || !project) return Promise.resolve(true);
+  const gen = restyleGen, key = styleKey(), name = studio().style ? presetById(studio().style).name.replace(/^🎙️\s*/, "") : "voz natural";
+  restyleRun = (async () => {
+    let n = 0;
+    for (const sc of todo) {
+      if (gen !== restyleGen) break; // cambiaste otra vez el estilo: empieza de nuevo
+      setStatus("voice-status", `🎨 Aplicando “${name}”… escena ${++n} de ${todo.length}`);
+      try {
+        const raw = await decode(sc.raw);
+        const { wav, duration } = await styledFromRaw(raw);
+        if (gen !== restyleGen) break;
+        setAudio(sc, wav, "browser", duration, sc.voiceKey);
+        sc.styleKey = key;
+      } catch (e) {
+        console.warn("estilo", e);
+      }
+    }
+    renderScript(); // (redibuja primero: el contador de escenas no debe tapar el mensaje)
+    if (gen === restyleGen) setStatus("voice-status", `✓ Voz “${name}” aplicada a ${n} escena(s), sin volver a grabar.`);
+  })().finally(() => (restyleRun = null));
+  return restyleRun.then(() => (gen !== restyleGen ? restyleAll() : true));
 }
 /** Estilo para tus grabaciones: ecualización, compresión y sala, sin cambiar tono ni ritmo. */
 async function styleMine(blob) {
@@ -1165,7 +1213,6 @@ $("btn-browser-voice").addEventListener("click", async () => {
   if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz” para grabar tu voz o subir audios.");
   const pending = pendingFor("edge");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
-  const deep = Number($("in-deep").value);
   const style = styleSettings();
   await withBusy(async () => {
     let cap, done = 0, msg = null, failed = false;
@@ -1175,22 +1222,16 @@ $("btn-browser-voice").addEventListener("click", async () => {
     $("btn-generate").textContent = "■ Detener grabación";
     $("btn-generate").classList.add("danger");
     try {
-      setStatus("voice-status", "En el cuadro que se abre: elige “Toda la pantalla”, activa “Compartir también el audio del sistema” y da “Compartir”. Sube el volumen: la voz se oirá mientras graba.");
-      cap = await startCapture();
+      cap = await getCapture("En el cuadro que se abre: elige “Toda la pantalla”, activa “Compartir también el audio del sistema” y da “Compartir”. Sube el volumen: la voz se oirá mientras graba.");
       for (const sc of pending) {
         checkStop();
         // Si pulsas “Dejar de compartir” en la barra de Chrome, se detiene como con ■.
         if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
-        const label = `escena ${done + 1} de ${pending.length}`;
-        let wav, duration;
-        if (style) {
-          ({ wav, duration } = await recordStyled(cap, sc.narration, voice, style, (j, n) => setStatus("voice-status", `Grabando con ${presetById(studio().style).name.replace(/^🎙️\s*/, "")}… ${label} · frase ${j} de ${n} (no hagas otros sonidos)`)));
-        } else {
-          setStatus("voice-status", `Grabando voz natural… ${label} (no hagas otros sonidos)`);
-          const rec = await cap.record(sc.narration, voice, deep);
-          checkStop();
-          ({ wav, duration } = await trimmedWav(rec));
-        }
+        setStatus("voice-status", `Grabando con Google español… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
+        const raw = await recordRaw(cap, sc.narration, voice, { emphasis: studio().emphasis, silentMsg: SILENT_MSG, check: checkStop });
+        const { wav, duration } = await styledFromRaw(raw);
+        sc.raw = encodeWav(raw);
+        sc.styleKey = styleKey();
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
@@ -1202,7 +1243,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
     } finally {
       recordingVoice = false;
       $("btn-generate").classList.remove("danger");
-      cap?.stop();
+      closeCapture();
       speechSynthesis.cancel();
       await saveProject(project);
       renderScript();
@@ -1322,11 +1363,13 @@ $("btn-auto").addEventListener("click", async () => {
 // Solo dos formas de voz: la del navegador (grabada) y la tuya (🎙 / 📁 por escena).
 const methodVoice = (m) => (m === "edge" ? $("in-browser-voice").value : "");
 /** Identifica voz + tono: si cambias cualquiera, esas escenas se vuelven a generar. */
+// Qué estilo tiene el audio de la escena (cambiarlo NO obliga a grabar de nuevo).
 const styleKey = () => {
   const st = studio();
-  return st.style ? `sam-${st.style}-${st.emotion}-${st.speed}-${st.pauses}-${+st.auto}${+st.emphasis}${+st.breaths}${+st.variable}` : Number($("in-deep").value).toFixed(2);
+  return st.style ? `sam-${st.style}-${st.emotion}-${st.speed}-${st.pauses}-${+st.auto}${+st.breaths}${+st.variable}` : "natural";
 };
-const voiceKey = (m) => `${m}:${methodVoice(m)}:${styleKey()}`;
+// Qué grabación natural tiene la escena (voz base y énfasis): esto sí pide grabar.
+const voiceKey = (m) => `${m}:${methodVoice(m)}:raw${studio().emphasis ? "e" : ""}`;
 /** Escenas que necesitan voz con el método elegido: sin audio, solo texto o hechas con otra voz/tono.
  *  Tu grabación (🎙) y tus audios subidos (📁) siempre se respetan. */
 function pendingFor(m) {
@@ -1391,8 +1434,9 @@ function invalidatePreview() {
 }
 let preparing = null, wantPlay = false;
 /** Prepara la vista previa una sola vez aunque se pulse ▶ varias veces mientras carga. */
-function preparePreview() {
-  if (timeline && mixed && player) return Promise.resolve(true);
+async function preparePreview() {
+  if (needsRestyle().length) await restyleAll();
+  if (timeline && mixed && player) return true;
   if (!preparing) preparing = buildPreview().finally(() => (preparing = null));
   return preparing;
 }

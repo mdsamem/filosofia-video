@@ -47,6 +47,8 @@ export function voiceSettings(presetId, emotionId = "neutral", speed = 1) {
   const p = presetById(presetId), e = emotionById(emotionId);
   return {
     ...p,
+    // Tono final (se aplica a una grabación natural ya hecha): parte del preset y la emoción.
+    toneShift: p.shift * (1 - (1 - p.pitch * e.pitch) * 0.35),
     rate: p.rate * e.rate * speed,
     pitch: p.pitch * e.pitch,
     presence: p.presence + e.presence,
@@ -327,4 +329,169 @@ export async function encodeMp3(voice, music = null, volume = 0.15, { onProgress
   const tail = enc.flush();
   if (tail.length) parts.push(new Uint8Array(tail));
   return new Blob(parts, { type: "audio/mpeg" });
+}
+
+// ══ Estilo a partir de UNA grabación natural (Google español) ══════
+// La voz se graba una sola vez, natural. Los estilos se aplican después aquí mismo, al instante:
+// cambiar de voz, emoción, velocidad o pausas no obliga a grabar otra vez.
+
+export const RAW_OPTS = { rate: 1, pitch: 1 }; // así se graba siempre la voz base
+
+/** Partes del texto que se graban por separado: énfasis *así* y [pausa N]. */
+export function rawParts(text, emphasis = true) {
+  const out = [];
+  for (const piece of String(text).split(/(\[pausa(?:\s+[\d.,]+)?\])/i)) {
+    const m = piece.match(/^\[pausa(?:\s+([\d.,]+))?\]$/i);
+    if (m) { out.push({ pause: Math.min(10, Number((m[1] ?? "1").replace(",", ".")) || 1) }); continue; }
+    const parts = emphasis ? piece.split(/(\*[^*]+\*)/) : [piece.replace(/\*/g, "")];
+    for (const part of parts) {
+      const strong = /^\*[^*]+\*$/.test(part);
+      const clean = part.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+      if (clean && /[\p{L}\p{N}]/u.test(clean)) out.push({ text: clean, strong });
+    }
+  }
+  return out;
+}
+
+/**
+ * Graba el texto con la voz natural (una toma por escena; aparte solo los énfasis y las pausas)
+ * y devuelve un AudioBuffer mono con las tomas unidas.
+ */
+export async function recordRaw(cap, text, voice, { emphasis = true, silentMsg, check } = {}) {
+  const parts = rawParts(text, emphasis);
+  if (!parts.some((x) => x.text)) throw new Error("No hay texto para narrar.");
+  const pieces = [];
+  for (const part of parts) {
+    if (part.pause) { pieces.push({ pause: part.pause }); continue; }
+    check?.();
+    const rec = await cap.record(part.text, voice, 1, part.strong ? { rate: 0.88, pitch: 1 } : RAW_OPTS);
+    check?.();
+    pieces.push({ take: await cleanTake(rec, silentMsg), gain: part.strong ? 1.25 : 1 });
+  }
+  const sr = pieces.find((x) => x.take).take.sampleRate;
+  const gap = Math.round(sr * 0.3);
+  let len = 0;
+  pieces.forEach((x, i) => (len += (x.take ? x.take.length : Math.round(x.pause * sr)) + (i ? gap : 0)));
+  const out = new AudioBuffer({ numberOfChannels: 1, length: len, sampleRate: sr });
+  const d = out.getChannelData(0);
+  let pos = 0;
+  pieces.forEach((x, i) => {
+    if (i) pos += gap;
+    if (x.take) {
+      const t = x.take.getChannelData(0);
+      for (let k = 0; k < t.length; k++) d[pos + k] = t[k] * x.gain;
+      pos += t.length;
+    } else pos += Math.round(x.pause * sr);
+  });
+  return out;
+}
+
+/** Divide la grabación en tramos de voz y silencios (pausas entre frases). */
+export function splitVoice(buf) {
+  const d = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.round(sr * 0.01);
+  const n = Math.floor(d.length / hop);
+  const rms = new Float32Array(n);
+  for (let f = 0; f < n; f++) {
+    let s = 0;
+    for (let i = f * hop, e = i + hop; i < e; i++) s += d[i] * d[i];
+    rms[f] = Math.sqrt(s / hop);
+  }
+  const sorted = [...rms].sort((a, b) => a - b);
+  const loud = sorted[Math.floor(n * 0.9)] || 0;
+  const thr = Math.max(0.003, loud * 0.06);
+  const MIN_GAP = 15; // 150 ms de silencio = pausa
+  const chunks = [];
+  let start = -1, silent = 0;
+  for (let f = 0; f < n; f++) {
+    if (rms[f] > thr) {
+      if (start < 0) start = f;
+      silent = 0;
+    } else if (start >= 0 && ++silent >= MIN_GAP) {
+      chunks.push([start, f - silent + 1]);
+      start = -1;
+      silent = 0;
+    }
+  }
+  if (start >= 0) chunks.push([start, n - silent]);
+  // Margen de 40 ms para no cortar consonantes.
+  const pad = 4;
+  return chunks.map(([a, b], i) => ({
+    start: Math.max(0, (a - pad) * hop),
+    end: Math.min(d.length, (b + pad) * hop),
+    gapAfter: i < chunks.length - 1 ? (chunks[i + 1][0] - b) * 0.01 : 0,
+  }));
+}
+
+/** Cambia la velocidad sin cambiar el tono (WSOLA: superposición de ventanas alineadas). */
+export function timeStretch(x, sr, tempo) {
+  if (Math.abs(tempo - 1) < 0.01 || x.length < sr * 0.1) return x;
+  const N = 2 * Math.round(sr * 0.02), Hs = N / 2, Ha = Hs * tempo, tol = Math.round(sr * 0.008);
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  const outLen = Math.ceil(x.length / tempo) + N;
+  const y = new Float32Array(outLen), norm = new Float32Array(outLen);
+  let prev = 0;
+  for (let k = 0; ; k++) {
+    const ideal = Math.round(k * Ha);
+    if (ideal + N + tol >= x.length) break;
+    let best = ideal;
+    if (k > 0) {
+      const target = prev + Hs;
+      let bestC = -Infinity;
+      for (let dlt = -tol; dlt <= tol; dlt += 2) {
+        const p = ideal + dlt;
+        if (p < 0 || p + N > x.length || target + N > x.length) continue;
+        let c = 0;
+        for (let i = 0; i < N; i += 8) c += x[target + i] * x[p + i];
+        if (c > bestC) { bestC = c; best = p; }
+      }
+    }
+    const o = k * Hs;
+    for (let i = 0; i < N && o + i < outLen; i++) { y[o + i] += x[best + i] * win[i]; norm[o + i] += win[i]; }
+    prev = best;
+  }
+  let last = outLen;
+  while (last > 0 && norm[last - 1] < 1e-3) last--;
+  for (let i = 0; i < last; i++) if (norm[i] > 1e-3) y[i] /= norm[i];
+  return y.subarray(0, last);
+}
+
+/**
+ * Aplica el estilo a una grabación natural: tono, velocidad (sin cambiar el tono), pausas,
+ * respiraciones, ecualización, compresión y sala. Devuelve un AudioBuffer mono a 44.1 kHz.
+ * opts: { pauses (multiplicador), autoPauses, breaths, variable }
+ */
+export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, breaths = true, variable = true } = {}) {
+  const sr = raw.sampleRate, d = raw.getChannelData(0);
+  const shift = settings.toneShift ?? settings.shift;
+  const chunks = splitVoice(raw);
+  if (!chunks.length) throw new Error("La grabación no tiene voz.");
+  const k = pauses * settings.pause;
+  const timeline = [];
+  let t = 0.3, sinceBreath = 9;
+  chunks.forEach((c, i) => {
+    const tempo = (settings.rate / shift) * (variable ? 1 + 0.04 * Math.sin(i * 2.3 + 0.7) : 1);
+    const data = timeStretch(d.subarray(c.start, c.end), sr, tempo);
+    const buf = new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, data.length), sampleRate: sr });
+    buf.copyToChannel(data, 0);
+    timeline.push({ buf, at: t });
+    t += buf.duration / shift;
+    if (i === chunks.length - 1) return;
+    // Pausa: los silencios largos (p. ej. [pausa 2]) se respetan; los de frase se ajustan.
+    const g = c.gapAfter;
+    const pause = g > 1.2 ? g : autoPauses ? Math.min(2.5, Math.max(0.18, g * 1.15 * k)) : 0.25;
+    if (breaths && pause >= 0.6 && sinceBreath >= 2) { timeline.push({ breath: true, at: t + pause - 0.55 }); sinceBreath = 0; }
+    else sinceBreath++;
+    t += pause;
+  });
+  const total = t + 0.6 + settings.room * 0.5;
+  const ctx = new OfflineAudioContext(1, Math.ceil(total * OUT_RATE), OUT_RATE);
+  const { input, breathIn } = buildChain(ctx, settings);
+  for (const x of timeline) {
+    if (x.breath) { scheduleBreath(ctx, breathIn, Math.max(0, x.at), 0.018); continue; }
+    const src = new AudioBufferSourceNode(ctx, { buffer: x.buf, playbackRate: shift });
+    src.connect(input);
+    src.start(x.at);
+  }
+  return normalizeVoice(await ctx.startRendering());
 }
