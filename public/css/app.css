@@ -234,3 +234,8 @@ a.btn.disabled { opacity: 0.5; pointer-events: none; }
 .scene-dir select, .scene-dir input { font-size: 12px; padding: 4px 6px; height: auto; width: auto; }
 .scene-dir .dir-title { flex: 1 1 200px; min-width: 160px; }
 .scene-dir .dir-visual { flex: 1 1 100%; font-style: italic; }
+
+/* Pegar texto limpio */
+.paste-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 10px; }
+.paste-mode { display: flex; align-items: center; gap: 6px; }
+.paste-mode select { font-size: 12px; padding: 4px 6px; width: auto; height: auto; }

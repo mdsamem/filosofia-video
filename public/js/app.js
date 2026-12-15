@@ -3,6 +3,7 @@ import { directScript, getConfig, getPassword, imageQueries, setJobSignal, Stopp
 import { creditLine, downloadImage, searchImages, shortCredit } from "./images.js";
 import { assemble, createPlayer, decode, encodeWav, mix, silentWav } from "./audio.js";
 import { AUTO_MUSIC, LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
+import { cleanPasted, enableCleanPaste, insertAtCursor, savedSummary } from "./paste.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { loudness, say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, systemAudioPossible, trimSilence } from "./browservoice.js";
 import { exportMp4, supportsExport } from "./export.js";
@@ -701,6 +702,24 @@ function updateArgCount() {
   $("arg-count").classList.toggle("near", n > MAX_ARGUMENT * 0.9);
 }
 $("in-argument").addEventListener("input", updateArgCount);
+
+// ── Pegar texto limpio (sin saltos ni espacios de sobra) ───────────
+try { $("in-paste-mode").value = localStorage.getItem("fv-paste-mode") || "clean"; } catch {}
+$("in-paste-mode").addEventListener("change", () => { try { localStorage.setItem("fv-paste-mode", $("in-paste-mode").value); } catch {} });
+const pasteNote = (msg) => { $("paste-note").textContent = msg; clearTimeout(pasteNote.t); pasteNote.t = setTimeout(() => ($("paste-note").textContent = ""), 9000); };
+enableCleanPaste(() => $("in-paste-mode").value, (el, r) => {
+  if (el.id !== "in-argument") return;
+  pasteNote(`✓ Pegado limpio${savedSummary(r.before, r.after) ? `: ${savedSummary(r.before, r.after)}` : ""}. Ctrl+Z lo deshace.${r.cut ? ` Se recortó al límite de ${MAX_ARGUMENT.toLocaleString("es-MX")} caracteres.` : ""}`);
+});
+$("btn-clean-text").addEventListener("click", () => {
+  const el = $("in-argument");
+  const mode = $("in-paste-mode").value === "raw" ? "clean" : $("in-paste-mode").value;
+  const before = el.value, clean = cleanPasted(before, mode);
+  if (clean === before) return pasteNote("El texto ya está limpio.");
+  el.select();
+  insertAtCursor(el, clean);
+  pasteNote(`✓ Texto limpio: ${savedSummary(before, clean) || "listo"}. Ctrl+Z lo deshace.`);
+});
 
 // ── PDF → argumento ────────────────────────────────────────────────
 $("in-pdf").addEventListener("change", async () => {

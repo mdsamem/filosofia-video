@@ -56,9 +56,21 @@
         <h2><span class="step">1</span> Argumento filosófico</h2>
         <label class="field">
           <span>¿De qué trata el video? Escribe la idea, tesis o argumento (puedes pegar notas largas).</span>
-          <textarea id="in-argument" rows="6" maxlength="20000" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
+          <textarea id="in-argument" data-clean-paste rows="6" maxlength="20000" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
           <span id="arg-count" class="muted small arg-count"></span>
         </label>
+        <div class="paste-row">
+          <label class="paste-mode"><span class="muted small">Al pegar texto:</span>
+            <select id="in-paste-mode">
+              <option value="clean">🧹 Limpio: sin renglones vacíos ni espacios de sobra</option>
+              <option value="single">➖ Todo seguido en un solo párrafo</option>
+              <option value="paragraphs">¶ Párrafos separados por una línea</option>
+              <option value="raw">Tal cual (sin limpiar)</option>
+            </select>
+          </label>
+          <button id="btn-clean-text" class="btn tiny" type="button" title="Aplica la limpieza al texto que ya está escrito (Ctrl+Z lo deshace)">🧹 Limpiar el texto ya pegado</button>
+          <span id="paste-note" class="muted small"></span>
+        </div>
         <div class="pdf-box">
           <label class="btn" for="in-pdf">📄 Subir PDF</label>
           <input id="in-pdf" type="file" accept="application/pdf,.pdf" multiple hidden />
@@ -188,7 +200,7 @@
         </div>
 
         <label class="field" id="field-try-text"><span>Texto de prueba <span class="muted">(lo que dirá la voz al dar ▶ Probar; puedes usar <code>*énfasis*</code>)</span></span>
-          <textarea id="in-try-text" rows="2" maxlength="500" placeholder="Escribe aquí la frase de prueba. Si lo dejas vacío, se usa la primera frase de tu guion."></textarea>
+          <textarea id="in-try-text" data-clean-paste rows="2" maxlength="500" placeholder="Escribe aquí la frase de prueba. Si lo dejas vacío, se usa la primera frase de tu guion."></textarea>
         </label>
         <div class="voice-controls" id="voice-controls">
           <label class="field tone"><span>Tono: <b id="deep-label">más grave</b></span><input id="in-deep" type="range" min="0.8" max="1" step="0.02" value="0.9" /></label>
@@ -301,7 +313,7 @@
         <button class="btn tiny scene-redo" type="button" title="Regenerar voz IA" hidden>↻</button>
         <button class="btn tiny scene-del" type="button" title="Eliminar escena">✕</button>
       </div>
-      <textarea class="scene-text" rows="2"></textarea>
+      <textarea class="scene-text" data-clean-paste rows="2"></textarea>
       <div class="scene-dir">
         <input class="dir-title" maxlength="90" placeholder="Título en pantalla (no se narra)" title="Texto que aparece en pantalla al inicio de la escena; la voz no lo lee" />
         <select class="dir-voice" title="Cómo se interpreta la voz en esta escena">
