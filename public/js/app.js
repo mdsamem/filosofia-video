@@ -11,7 +11,10 @@ import { deleteAsset, deleteProject, getAsset, getProject, listProjects, savePro
 import { buildTimeline, fmtTime } from "./timeline.js";
 
 const $ = (id) => document.getElementById(id);
-const WPM = 130;
+// Ritmo de lectura de las voces del navegador (para estimar la duración) y de lectura en pantalla (solo texto).
+const WPM = 160;
+const READ_WPM = 130;
+const MAX_ARGUMENT = 20000;
 
 let config = null;
 let project = null;
@@ -45,7 +48,7 @@ const kindOf = (sc) => (sc.audio ? sc.audioKind ?? "ai" : null);
 const KIND_LABEL = { ai: "voz IA", local: "voz sintética", browser: "voz del navegador", mic: "tu voz", file: "audio", silent: "solo texto" };
 const SYNTH = new Set(["ai", "local", "browser"]);
 /** Escena sin voz: dura lo que tarda en leerse el subtítulo. */
-const readingSeconds = (t) => Math.max(2.5, (words(t) / WPM) * 60 + 0.8);
+const readingSeconds = (t) => Math.max(2.5, (words(t) / READ_WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
@@ -154,6 +157,7 @@ async function openProject(id) {
   project = id ? await getProject(id) : newProject();
   if (!id) await saveProject(project);
   $("in-argument").value = project.argument;
+  updateArgCount();
   $("in-minutes").value = String(project.minutes);
   $("in-channel").value = project.channel;
   $("in-deep").value = String(project.deep ?? 0.9);
@@ -436,7 +440,7 @@ $("btn-make-short").addEventListener("click", async () => {
     format: "vertical",
     shortSeconds: Number($("in-promo-len").value),
     parentId: parent.id,
-    argument: `Resumen en short del video “${parent.title || "sin título"}”.\n\n${parent.argument}`.slice(0, 8000),
+    argument: `Resumen en short del video “${parent.title || "sin título"}”.\n\n${parent.argument}`.slice(0, MAX_ARGUMENT),
     channel: parent.channel,
     musicMode: parent.musicMode ?? "piano",
     music: parent.music ?? null,
@@ -605,6 +609,14 @@ $("btn-copy-credits").addEventListener("click", async () => {
   setTimeout(() => ($("btn-copy-credits").textContent = "📋 Copiar"), 2000);
 });
 
+// ── Contador de caracteres del argumento ─────────────────────────────
+function updateArgCount() {
+  const n = $("in-argument").value.length;
+  $("arg-count").textContent = `${n.toLocaleString("es-MX")} / ${MAX_ARGUMENT.toLocaleString("es-MX")} caracteres`;
+  $("arg-count").classList.toggle("near", n > MAX_ARGUMENT * 0.9);
+}
+$("in-argument").addEventListener("input", updateArgCount);
+
 // ── PDF → argumento ────────────────────────────────────────────────
 $("in-pdf").addEventListener("change", async () => {
   const files = [...($("in-pdf").files ?? [])];
@@ -627,12 +639,13 @@ $("in-pdf").addEventListener("change", async () => {
       const focus = $("in-argument").value.trim();
       const r = await readPdf({ texts, pdfs, focus });
       const combined = focus ? `${focus}\n\n— Del PDF (${r.files.join(", ")}) —\n${r.argument}` : r.argument;
-      $("in-argument").value = combined.slice(0, 8000);
+      $("in-argument").value = combined.slice(0, MAX_ARGUMENT);
+      updateArgCount();
       project.argument = $("in-argument").value;
       if (r.title && !project.title) project.title = r.title;
       await saveProject(project);
       await refreshList();
-      const cut = combined.length > 8000 ? " Se recortó al límite de 8000 caracteres." : "";
+      const cut = combined.length > MAX_ARGUMENT ? ` Se recortó al límite de ${MAX_ARGUMENT.toLocaleString("es-MX")} caracteres.` : "";
       setStatus("pdf-status", `Listo: argumento escrito a partir de ${r.files.join(", ")}. Revísalo y luego genera el guion.${cut}${r.gaps ? ` Nota de Claude: ${r.gaps}` : ""}`);
     } catch (e) {
       alertStatus("pdf-status", e.message);

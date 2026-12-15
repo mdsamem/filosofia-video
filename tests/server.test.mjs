@@ -21,7 +21,9 @@ test("contraseña obligatoria: sin APP_PASSWORD el servidor se niega; incorrecta
 });
 
 test("plan de duración: 10 min ≈ 1300 palabras en 7 secciones", () => {
-  assert.deepEqual(sectionPlan(10), { minutes: 10, words: 1300, sections: 7, wordsPerSection: 186 });
+  assert.deepEqual(sectionPlan(10), { minutes: 10, words: 1600, sections: 8, wordsPerSection: 200, scenesPerSection: 5 });
+  assert.deepEqual(sectionPlan(15), { minutes: 15, words: 2400, sections: 11, wordsPerSection: 218, scenesPerSection: 5 });
+  assert.equal(sectionPlan(12).words, 1920);
   assert.equal(sectionPlan(99).minutes, 15);
   assert.equal(sectionPlan("x").minutes, 10);
   assert.match(outlinePrompt({ argument: "a", minutes: 3, channel: "C" }).user, /exactamente 3 secciones/);

@@ -4,7 +4,7 @@ import { obj, str } from "./common.mjs";
 /** Límite de carga de una función de Netlify: 6 MB por petición (el base64 crece ~33 %). */
 export const MAX_PDF_BASE64 = 5_500_000;
 export const MAX_TEXT = 180_000;
-export const MAX_ARGUMENT = 6000;
+export const MAX_ARGUMENT = 12000;
 
 export const PDF_RULES = `Eres asistente de un canal de YouTube de filosofía en español. Recibes material de estudio del usuario (apuntes, hojas de clase, resúmenes, capítulos) y lo conviertes en el ARGUMENTO base para un guion de video.
 Reglas:

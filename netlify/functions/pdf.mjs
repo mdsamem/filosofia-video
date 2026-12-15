@@ -10,7 +10,7 @@ export default async (req) => {
   const built = buildPdfRequest(await readJson(req));
   if (built.error) return fail(400, built.error);
   try {
-    const raw = await claudeJson({ system: PDF_RULES, user: built.content, schema: pdfSchema, maxTokens: 6000 });
+    const raw = await claudeJson({ system: PDF_RULES, user: built.content, schema: pdfSchema, maxTokens: 12000 });
     return json({ ...normalizePdfResult(raw), files: built.files });
   } catch (e) {
     return fail(e instanceof AiError ? e.status : 500, e.message || "Error inesperado.");

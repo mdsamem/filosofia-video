@@ -1,4 +1,6 @@
 [hidden] { display: none !important; }
+.arg-count { justify-self: end; text-align: right; display: block; margin-top: 2px; }
+.arg-count.near { color: var(--warn); }
 :root {
   --bg: #0e1116;
   --panel: #161b22;

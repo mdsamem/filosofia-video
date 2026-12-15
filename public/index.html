@@ -54,7 +54,8 @@
         <h2><span class="step">1</span> Argumento filosófico</h2>
         <label class="field">
           <span>¿De qué trata el video? Escribe la idea, tesis o argumento (puedes pegar notas largas).</span>
-          <textarea id="in-argument" rows="6" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
+          <textarea id="in-argument" rows="6" maxlength="20000" placeholder="Ej. Lectura filosófica de las drogas desde Deleuze y Guattari: el deseo como producción, las líneas de fuga y cuándo se convierten en un agujero negro…"></textarea>
+          <span id="arg-count" class="muted small arg-count"></span>
         </label>
         <div class="pdf-box">
           <label class="btn" for="in-pdf">📄 Subir PDF</label>
@@ -81,6 +82,7 @@
               <option value="8">8 minutos</option>
               <option value="10" selected>10 minutos</option>
               <option value="12">12 minutos</option>
+              <option value="15">15 minutos</option>
             </select>
           </label>
           <label class="field"><span>Nombre del canal (cierre del video)</span><input id="in-channel" maxlength="40" placeholder="Filosofía Líquida" /></label>
