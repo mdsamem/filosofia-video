@@ -45,7 +45,7 @@ Cuando hay voz generada con IA, el video lleva la marca "Voz IA" y el cierre lo 
 
 ## Voces Estudio SAM (paso 3)
 
-El SAM Voice Studio está integrado en el paso 3 (pestaña **🎙 Voces Estudio SAM**). Eliges voz (Documental, Filosófica profunda —predeterminada—, Profunda, Cálida, Juvenil, Documental cinematográfico, Reflexiva o Natural), emoción, velocidad, pausas, énfasis (`*palabra*`), respiraciones y velocidad variable. **⏺ Grabar voz** graba cada escena frase por frase con la voz del navegador (Google español), le aplica el estilo y la deja dentro del video.
+El SAM Voice Studio está integrado en el paso 3 (pestaña **🎙 Voces Estudio SAM**). Eliges voz (Documental, Filosófica profunda —predeterminada—, Profunda, Cálida, Juvenil, Documental cinematográfico, Reflexiva, Intensa motivacional estilo militar, Sabio sereno o Natural), emoción, velocidad, pausas, énfasis (`*palabra*`), respiraciones y velocidad variable. **⏺ Grabar voz** graba cada escena frase por frase con la voz del navegador (Google español), le aplica el estilo y la deja dentro del video.
 
 - Son estilos **originales** (tono, ecualización, compresión, sala, pausas): no imitan a ninguna persona real.
 - Cambiar estilo, emoción, velocidad o pausas marca las escenas para volver a grabarlas.

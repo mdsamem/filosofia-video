@@ -24,6 +24,8 @@ export const VOICE_PRESETS = [
   { id: "juvenil", name: "Voz juvenil", desc: "Ágil y luminosa, para shorts y reels.", rate: 1.05, pitch: 1.05, shift: 1.06, low: 0, warm: 0, presence: 2, air: 2, lowpass: 14000, comp: 0.5, reverb: 0.06, room: 0.9, pause: 0.85 },
   { id: "cinematografica", name: "Voz tipo documental cinematográfico", desc: "Grave, épica y con sala grande.", rate: 0.9, pitch: 0.84, shift: 0.86, low: 5, warm: 1, presence: 2.5, air: 0, lowpass: 9500, comp: 0.8, reverb: 0.24, room: 2.6, pause: 1.25 },
   { id: "reflexiva", name: "Voz reflexiva", desc: "Lenta, íntima, con silencios largos.", rate: 0.85, pitch: 0.9, shift: 0.93, low: 3, warm: 2, presence: 1, air: -1, lowpass: 10000, comp: 0.45, reverb: 0.14, room: 1.6, pause: 1.45 },
+  { id: "militar", name: "💪 Voz intensa motivacional (estilo militar)", desc: "Firme, enérgica y directa, con frases cortantes y pausas breves: para motivar.", rate: 1.04, pitch: 0.9, shift: 0.92, low: 2, warm: 0, presence: 4.5, air: 1, lowpass: 11000, comp: 0.95, reverb: 0.05, room: 0.8, pause: 0.75 },
+  { id: "sabio", name: "🕯️ Voz del sabio sereno (grave y pausada)", desc: "Grave, cálida, lenta y serena, como un viejo narrador que invita a reflexionar. Voz original: no imita a nadie.", rate: 0.84, pitch: 0.86, shift: 0.87, low: 5, warm: 3, presence: 1.5, air: -1.5, lowpass: 9000, comp: 0.6, reverb: 0.11, room: 1.4, pause: 1.45 },
 ];
 
 /** La emoción ajusta ligeramente velocidad, tono, brillo, sala y pausas. */
@@ -33,6 +35,7 @@ export const EMOTIONS = [
   { id: "intensa", name: "Intensa", rate: 1.05, pitch: 1.01, presence: 2, reverb: -0.02, pause: 0.85 },
   { id: "misteriosa", name: "Misteriosa", rate: 0.92, pitch: 0.97, presence: -1, reverb: 0.08, pause: 1.3 },
   { id: "esperanzadora", name: "Esperanzadora", rate: 1.02, pitch: 1.03, presence: 1, reverb: 0.02, pause: 1 },
+  { id: "motivadora", name: "Motivadora", rate: 1.06, pitch: 1.02, presence: 2, reverb: -0.03, pause: 0.8 },
   { id: "neutral", name: "Neutral", rate: 1, pitch: 1, presence: 0, reverb: 0, pause: 1 },
 ];
 
