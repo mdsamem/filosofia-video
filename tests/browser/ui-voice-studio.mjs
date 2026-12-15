@@ -1,4 +1,5 @@
-// SAM VOICE STUDIO: estilos, emoción, pausas, música, ■ Detener, WAV/MP3 y estilo SAM en el paso 3.
+// Voces Estudio SAM integradas en el paso 3: estilo por escena, re-grabación al cambiar ajustes,
+// narración MP3/WAV, estilo para audios propios y ⚡ automático hasta el MP4.
 import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
@@ -58,73 +59,55 @@ await page.fill("#login-password", "clave");
 await page.click("#form-login button");
 await page.waitForSelector("#view-app:not([hidden])");
 const r = {};
-// Guion corto en el proyecto (para “Usar el guion del video abierto” y el paso 3).
+r.noStudioView = !(await page.$("#view-studio")) && !(await page.$("#btn-studio"));
 await page.fill("#in-argument", "Spinoza y el conatus: el esfuerzo por perseverar en el ser.");
 await page.selectOption("#in-minutes", "3");
 await page.click("#btn-script");
 await page.waitForFunction(() => document.getElementById("btn-generate").textContent.includes("Grabar voz"), null, { timeout: 60000, polling: 250 });
-
-await page.click("#btn-studio");
-await page.waitForSelector("#view-studio:not([hidden])");
-r.appHidden = await page.$eval("#view-app", (e) => e.hidden);
-r.presets = await page.$$eval("#vs-voice option", (o) => o.map((x) => x.textContent));
-r.emotions = await page.$$eval("#vs-emotion option", (o) => o.map((x) => x.textContent));
-await page.waitForFunction(() => document.querySelector("#vs-base option")?.value);
-r.base = await page.$eval("#vs-base", (s) => s.selectedOptions[0].textContent);
-await page.click("#vs-from-project");
-r.fromProject = (await page.inputValue("#vs-text")).slice(0, 60);
-const text = "Desde los griegos, la filosofía comienza con el *asombro*. ¿Qué es pensar?\n\nPensar es detenerse. [pausa 2] Y mirar de nuevo…";
-await page.fill("#vs-text", text);
-await page.selectOption("#vs-voice", "profunda");
-await page.selectOption("#vs-emotion", "misteriosa");
-await page.selectOption("#vs-music", "piano");
-await page.click("#vs-generate");
-await page.waitForTimeout(800);
-r.duringLabel = await page.textContent("#vs-generate");
-await page.waitForFunction(() => document.getElementById("vs-status").textContent.startsWith("✓"), null, { timeout: 90000 });
-r.status = await page.textContent("#vs-status");
-r.info = await page.textContent("#vs-info");
-r.spoken = await page.evaluate(() => window.__spoken.map((x) => `${x.text} @${x.rate.toFixed(2)}/${x.pitch.toFixed(2)}`));
-r.audioDur = await page.$eval("#vs-audio", (a) => new Promise((res) => (a.readyState >= 1 ? res(a.duration) : (a.onloadedmetadata = () => res(a.duration)))));
-// Chrome sin ventana a veces pierde la primera descarga de la sesión: una descarga de prueba la “despierta”.
-await Promise.all([page.waitForEvent("download", { timeout: 5000 }).catch(() => null), page.evaluate(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x"])); a.download = "probe.txt"; document.body.append(a); a.click(); })]);
-const [wav] = await Promise.all([page.waitForEvent("download"), page.click("#vs-wav")]);
-await wav.saveAs("/tmp/vs.wav");
-r.wavName = wav.suggestedFilename();
-const [mp3] = await Promise.all([page.waitForEvent("download"), page.click("#vs-mp3")]);
-r.mp3Name = mp3.suggestedFilename();
-r.lame = await page.evaluate(() => window.__lame);
-r.mp3Status = await page.textContent("#vs-status");
-// Cambiar el volumen de la música vuelve a mezclar sin volver a grabar.
-const n1 = await page.evaluate(() => window.__spoken.length);
-await page.$eval("#vs-music-vol", (e) => { e.value = "0.3"; e.dispatchEvent(new Event("change")); });
-await page.waitForFunction(() => document.getElementById("vs-status").textContent.includes("nueva mezcla"));
-r.remixNoRecord = (await page.evaluate(() => window.__spoken.length)) === n1;
-
-// ■ Detener a la mitad: se conserva lo grabado.
-await page.fill("#vs-text", Array.from({ length: 12 }, (_, i) => `Frase número ${i + 1} sobre el ser.`).join(" "));
-await page.selectOption("#vs-music", "none");
-await page.click("#vs-generate");
-await page.waitForTimeout(3000);
-await page.click("#vs-generate");
-await page.waitForFunction(() => document.getElementById("vs-generate").textContent === "GENERAR NARRACIÓN", null, { timeout: 30000 });
-r.stopStatus = await page.textContent("#vs-status");
-r.stopInfo = await page.textContent("#vs-info");
-
-// Volver y usar un estilo SAM en el paso 3.
-await page.click("#vs-back");
-await page.waitForSelector("#view-app:not([hidden])");
-r.styleOptions = await page.$$eval("#in-sam-style option", (o) => o.length);
-r.labelBefore = await page.textContent("#btn-generate");
-await page.selectOption("#in-sam-style", "documental");
+r.tabs = await page.$$eval(".tab", (t) => t.map((x) => x.textContent.trim()));
+r.style = await page.$eval("#in-sam-style", (s) => s.selectedOptions[0].textContent);
+r.emotion = await page.$eval("#in-sam-emotion", (s) => s.selectedOptions[0].textContent);
 r.toneHidden = await page.$eval(".field.tone", (e) => e.hidden);
+r.dlHiddenBefore = await page.$eval("#narration-dl", (e) => e.hidden);
 await page.evaluate(() => (window.__spoken.length = 0));
 await page.click("#btn-generate");
-await page.waitForFunction(() => document.getElementById("voice-status").textContent.includes("Voz natural lista"), null, { timeout: 60000 });
-r.step3 = await page.textContent("#voice-meta");
-r.step3Rates = [...new Set(await page.evaluate(() => window.__spoken.map((x) => x.rate.toFixed(2))))];
-r.labelAfter = await page.textContent("#btn-generate");
-await page.selectOption("#in-sam-style", "juvenil");
-r.labelAfterChange = await page.textContent("#btn-generate");
+await page.waitForFunction(() => document.getElementById("voice-status").textContent.includes("lista en"), null, { timeout: 90000, polling: 250 });
+r.status = await page.textContent("#voice-status");
+r.meta = await page.textContent("#voice-meta");
+r.utterances = await page.evaluate(() => window.__spoken.length);
+r.rates = [...new Set(await page.evaluate(() => window.__spoken.map((x) => `${x.rate.toFixed(2)}/${x.pitch.toFixed(2)}`)))].slice(0, 4);
+r.labelDone = await page.textContent("#btn-generate");
+r.dlShown = !(await page.$eval("#narration-dl", (e) => e.hidden));
+await Promise.all([page.waitForEvent("download", { timeout: 5000 }).catch(() => null), page.evaluate(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["x"])); a.download = "probe.txt"; document.body.append(a); a.click(); })]);
+const [wav] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#btn-narr-wav")]);
+await wav.saveAs("/tmp/narr.wav");
+r.wavName = wav.suggestedFilename();
+const [mp3] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#btn-narr-mp3")]);
+r.mp3Name = mp3.suggestedFilename();
+r.lame = await page.evaluate(() => window.__lame);
+// Cambiar la emoción pide volver a grabar todas las escenas.
+await page.selectOption("#in-sam-emotion", "intensa");
+r.labelAfterEmotion = await page.textContent("#btn-generate");
+await page.selectOption("#in-sam-emotion", "reflexiva");
+r.labelBack = await page.textContent("#btn-generate");
+// Natural: aparece el tono y se ocultan los controles de estilo.
+await page.selectOption("#in-sam-style", "");
+r.naturalTone = !(await page.$eval(".field.tone", (e) => e.hidden));
+r.naturalHidesEmotion = await page.$eval("#in-sam-emotion", (e) => e.closest(".field").hidden);
+await page.selectOption("#in-sam-style", "filosofica");
+// Audio propio con estilo.
+await page.click(".tab[data-method=manual]");
+await page.check("#in-style-mine");
+await page.setInputFiles(".scene .scene-file >> nth=1", "/home/claude/filosofia-video/tests/browser/voice.mp3").catch((e) => (r.uploadErr = e.message.slice(0, 120)));
+await page.waitForTimeout(2500);
+r.mineStatus = await page.textContent("#voice-status");
+// ⚡ Todo automático en un video nuevo: guion → imágenes → voz con estilo → MP4.
+await page.click("#btn-new");
+await page.fill("#in-argument", "Heráclito y el río: todo fluye y nada permanece igual.");
+await page.selectOption("#in-minutes", "3");
+await page.click("#btn-auto");
+await page.waitForFunction(() => /MP4 está en el paso 4|Revisa el paso 4|Faltó|Detenido/.test(document.getElementById("script-status").textContent), null, { timeout: 280000, polling: 500 });
+r.auto = await page.textContent("#script-status");
+r.autoLink = await page.$eval("#download", (d) => d.querySelector("a")?.download ?? null);
 console.log(JSON.stringify({ ...r, errors }, null, 1));
 await browser.close();

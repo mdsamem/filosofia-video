@@ -206,7 +206,7 @@ label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer
 .studio-card { border-color: rgba(195, 177, 255, 0.35); background: linear-gradient(180deg, rgba(195, 177, 255, 0.07), transparent 140px), var(--panel); }
 .studio-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .studio-title { font-family: "Playfair Display", serif; letter-spacing: 0.08em; margin: 0 0 4px; font-size: 26px; }
-.studio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; }
+.studio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; align-items: start; }
 .studio-grid small { font-size: 12px; }
 .studio-checks { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 4px 0 12px; }
 .studio-actions { flex-wrap: wrap; gap: 10px; margin-top: 6px; }

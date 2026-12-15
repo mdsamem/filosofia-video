@@ -9,8 +9,7 @@ import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteAsset, deleteProject, getAsset, getProject, listProjects, saveProject, setAsset } from "./store.js";
 import { buildTimeline, fmtTime } from "./timeline.js";
-import { cleanTake, renderNarration, speechOpts, VOICE_PRESETS, voiceSettings } from "./voicestudio.js";
-import { initStudio } from "./studio-ui.js";
+import { cleanTake, EMOTIONS, encodeMp3, encodeStereoWav, OUT_RATE, planScript, presetById, renderNarration, speechCount, speechOpts, VOICE_PRESETS, voiceSettings } from "./voicestudio.js";
 
 const $ = (id) => document.getElementById(id);
 // Ritmo de lectura de las voces del navegador (para estimar la duración) y de lectura en pantalla (solo texto).
@@ -26,6 +25,7 @@ let mixed = null;
 let raf = 0;
 let exportAbort = null;
 let busy = false;
+const DEFAULT_STUDIO = { style: "filosofica", emotion: "reflexiva", speed: 1, pauses: 1, auto: true, emphasis: true, breaths: true, variable: true, mine: false };
 
 const uid = () => (crypto.randomUUID?.() ?? String(Date.now() + Math.random()));
 const words = (t) => String(t ?? "").trim().split(/\s+/).filter(Boolean).length;
@@ -54,7 +54,7 @@ const readingSeconds = (t) => Math.max(2.5, (words(t) / READ_WPM) * 60 + 0.8);
 let recorder = null;
 
 function newProject() {
-  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: "", title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "piano", musicVolume: 0.12, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60, greeting: specialScene("greeting", savedSpecial("greeting")), farewell: specialScene("farewell", savedSpecial("farewell")) };
+  return { id: uid(), createdAt: Date.now(), updatedAt: Date.now(), argument: "", minutes: 10, channel: "", voice: "", title: "", outline: null, sections: [], music: null, musicName: "", musicMode: "piano", musicVolume: 0.12, studio: { ...DEFAULT_STUDIO }, useIntro: true, useOutro: true, format: "horizontal", shortSeconds: 60, greeting: specialScene("greeting", savedSpecial("greeting")), farewell: specialScene("farewell", savedSpecial("farewell")) };
 }
 
 // ── Acceso ─────────────────────────────────────────────────────────
@@ -68,7 +68,6 @@ async function boot() {
   $("view-login").hidden = true;
   $("view-app").hidden = false;
   $("btn-logout").hidden = false;
-  $("btn-studio").hidden = false;
   const warn = [];
   if (!config.script) warn.push("Falta ANTHROPIC_API_KEY en Netlify: no se puede generar el guion.");
   const support = await supportsExport();
@@ -84,8 +83,7 @@ async function boot() {
 
 function showLogin(error) {
   $("view-app").hidden = true;
-  $("view-studio").hidden = true;
-  $("btn-studio").hidden = true;
+
   $("view-login").hidden = false;
   $("btn-logout").hidden = true;
   $("login-error").hidden = !error;
@@ -173,8 +171,8 @@ async function openProject(id) {
   $("in-title").value = project.title;
   $("download").innerHTML = "";
   renderScript();
+  applyStudio();
   applyMethod();
-  applySamStyle();
   await refreshList();
 }
 
@@ -455,6 +453,7 @@ $("btn-make-short").addEventListener("click", async () => {
     localVoice: parent.localVoice,
     browserVoice: parent.browserVoice,
     deep: parent.deep,
+    studio: { ...studioOf(parent) },
     useIntro: false,
     useOutro: false,
     greeting: specialScene("greeting", ""),
@@ -896,6 +895,8 @@ async function useAudio(sc, blob, kind) {
     throw new Error("No se pudo leer ese audio. Usa MP3, WAV, M4A u OGG.");
   }
   if (buf.duration < 0.3) throw new Error("La grabación quedó vacía. Intenta de nuevo.");
+  const styled = await styleMine(blob).catch(() => null);
+  if (styled) return (setAudio(sc, styled.blob, kind, styled.duration), setStatus("voice-status", "Guardado con el estilo de voz elegido."));
   setAudio(sc, blob, kind, buf.duration);
   setStatus("voice-status", kind === "mic" ? "Grabación guardada." : "Audio guardado.");
 }
@@ -976,10 +977,7 @@ $("in-browser-voice").addEventListener("change", () => {
   persist();
 });
 $("btn-try-browser").addEventListener("click", async () => {
-  if (samStyle()) {
-    // Con estilo SAM, la prueba se escucha procesada en el Voice Studio.
-    return alertStatus("voice-status", "Para escuchar el estilo SAM antes de grabar, abre 🎙 Voice Studio (arriba) y usa “▶ Probar estilo”. Aquí “⏺ Grabar voz” ya lo aplica a cada escena.");
-  }
+  if (styleSettings()) return tryStudioVoice();
   try {
     stopAllSounds();
     $("btn-stop-sound").hidden = false;
@@ -1006,24 +1004,151 @@ async function trimmedWav(blob) {
   out.copyToChannel(buf.getChannelData(0).subarray(a, b), 0);
   return { wav: encodeWav(out), duration: (b - a) / buf.sampleRate };
 }
-/** Igual que trimmedWav, pero con el estilo SAM (tono, ecualización, sala). */
-async function styledWav(blob, style) {
-  const take = await cleanTake(blob, SILENT_MSG);
-  const out = await renderNarration([{ type: "speech", take, gain: 1 }], style);
+// ── Voces Estudio SAM (integrado en el paso 3) ─────────────────────
+const SAMPLE_LINE = "Desde los griegos, la filosofía comienza con el *asombro*. Y quizá pensar sea aprender a mirar de nuevo.";
+function studioOf(p) {
+  // Proyectos anteriores sin ajustes: voz natural, como estaban.
+  return { ...DEFAULT_STUDIO, ...(p?.studio ?? { style: "" }) };
+}
+const studio = () => studioOf(project);
+/** Ajustes de voz del estilo elegido, o null si es la voz natural sin procesar. */
+function styleSettings() {
+  const st = studio();
+  return st.style ? voiceSettings(st.style, st.emotion, st.speed) : null;
+}
+const planOpts = (st, settings) => ({ pauses: st.pauses, pauseMul: settings.pause, autoPauses: st.auto, emphasis: st.emphasis, breaths: st.breaths, variable: st.variable });
+function studioLabels() {
+  const st = studio();
+  $("sam-style-desc").textContent = st.style ? presetById(st.style).desc : "La voz del navegador tal cual, con el tono del deslizador.";
+  $("sam-speed-label").textContent = st.speed < 0.97 ? `más lenta (${Math.round(st.speed * 100)} %)` : st.speed > 1.03 ? `más rápida (${Math.round(st.speed * 100)} %)` : "normal";
+  $("sam-pauses-label").textContent = st.pauses < 0.9 ? "cortas" : st.pauses > 1.4 ? "muy largas" : st.pauses > 1.1 ? "largas" : "normales";
+  document.querySelectorAll(".studio-only").forEach((el) => (el.hidden = !st.style));
+  document.querySelector(".field.tone").hidden = !!st.style;
+}
+$("in-sam-style").innerHTML = VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="">Natural (sin estilo)</option>`;
+$("in-sam-emotion").innerHTML = EMOTIONS.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
+const STUDIO_FIELDS = { style: "in-sam-style", emotion: "in-sam-emotion", speed: "in-sam-speed", pauses: "in-sam-pauses", auto: "in-sam-auto", emphasis: "in-sam-emphasis", breaths: "in-sam-breaths", variable: "in-sam-variable", mine: "in-style-mine" };
+function applyStudio() {
+  const st = studio();
+  for (const [k, id] of Object.entries(STUDIO_FIELDS)) {
+    const el = $(id);
+    if (el.type === "checkbox") el.checked = !!st[k];
+    else el.value = String(st[k]);
+  }
+  studioLabels();
+}
+for (const [k, id] of Object.entries(STUDIO_FIELDS)) {
+  $(id).addEventListener("input", () => {
+    if (!project) return;
+    const el = $(id);
+    project.studio = { ...studio(), [k]: el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value };
+    studioLabels();
+    persist();
+    updateGenerateLabel();
+  });
+}
+/** Graba el texto frase por frase con la captura abierta y le aplica el estilo. */
+async function recordStyled(cap, text, voice, settings, onSentence) {
+  const plan = planScript(text, planOpts(studio(), settings));
+  const total = speechCount(plan);
+  if (!total) throw new Error("Una escena no tiene texto para narrar.");
+  let j = 0;
+  for (const seg of plan) {
+    if (seg.type !== "speech") continue;
+    checkStop();
+    if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
+    onSentence?.(++j, total);
+    const rec = await cap.record(seg.text, voice, 0.9, speechOpts(settings, seg.mul));
+    checkStop();
+    seg.take = await cleanTake(rec, SILENT_MSG);
+  }
+  const out = await renderNarration(plan, settings);
   return { wav: encodeWav(out), duration: out.duration };
 }
-// Estilo SAM para las escenas (paso 3).
-$("in-sam-style").insertAdjacentHTML("beforeend", VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join(""));
-function applySamStyle() {
-  $("in-sam-style").value = VOICE_PRESETS.some((p) => p.id === project?.samStyle) ? project.samStyle : "";
-  document.querySelector(".field.tone").hidden = !!samStyle();
+/** ▶ Probar con estilo: graba una frase de muestra, le da el estilo y la reproduce. */
+async function tryStudioVoice() {
+  if (busy) return;
+  const voice = pickedBrowserVoice();
+  if (!voice) return alertStatus("voice-status", "Elige una voz base del navegador.");
+  if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz”.");
+  stopAllSounds();
+  const first = allScenes().map((x) => x.narration).find(Boolean)?.match(/^[\s\S]{15,260}?[.!?…](\s|$)/)?.[0]?.trim();
+  await withBusy(async () => {
+    let cap;
+    try {
+      setStatus("voice-status", "Para probar el estilo: comparte “Toda la pantalla” con “Compartir también el audio del sistema”.");
+      cap = await startCapture();
+      const { wav } = await recordStyled(cap, first || SAMPLE_LINE, voice, styleSettings(), (j, n) => setStatus("voice-status", `Probando el estilo… frase ${j} de ${n}`));
+      cap.stop(); cap = null;
+      playClip(wav, null);
+      setStatus("voice-status", `Así suena “${presetById(studio().style).name}”. Si te gusta, da clic en “⏺ Grabar voz”.`);
+    } catch (e) {
+      alertStatus("voice-status", e instanceof Stopped ? "Detenido." : e.message);
+    } finally {
+      cap?.stop();
+      try { speechSynthesis.cancel(); } catch {}
+    }
+  });
 }
-$("in-sam-style").addEventListener("change", () => {
-  if (!project) return;
-  project.samStyle = samStyle();
-  document.querySelector(".field.tone").hidden = !!samStyle();
-  persist();
-  updateGenerateLabel();
+/** Estilo para tus grabaciones: ecualización, compresión y sala, sin cambiar tono ni ritmo. */
+async function styleMine(blob) {
+  const settings = styleSettings();
+  if (!studio().mine || !settings) return null;
+  const take = await decode(blob);
+  const out = await renderNarration([{ type: "speech", take, gain: 1 }], { ...settings, shift: 1 });
+  return { blob: encodeWav(out), duration: out.duration };
+}
+// ↓ Narración completa: todas las escenas seguidas + la música del paso 4.
+async function narrationBuffer() {
+  const sc = allScenes().filter((x) => x.audio && kindOf(x) !== "silent");
+  if (!sc.length) throw new Error("Primero graba la voz de las escenas.");
+  const bufs = [];
+  for (const x of sc) bufs.push(await decode(x.audio));
+  const gap = 0.35;
+  const total = bufs.reduce((t, b) => t + b.duration + gap, 0.3);
+  const ctx = new OfflineAudioContext(1, Math.ceil(total * OUT_RATE), OUT_RATE);
+  let t = 0.3;
+  for (const b of bufs) {
+    const src = new AudioBufferSourceNode(ctx, { buffer: b });
+    src.connect(ctx.destination);
+    src.start(t);
+    t += b.duration + gap;
+  }
+  const voice = await ctx.startRendering();
+  const music = await musicBuffer(musicMode(), Math.max(60, total));
+  return { voice, music, volume: Math.min(0.35, (project.musicVolume ?? 0.12) * 1.2) };
+}
+const narrName = () => `narracion-${(project.title || "video").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "video"}`;
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+$("btn-narr-wav").addEventListener("click", () => {
+  if (busy || !project) return;
+  withBusy(async () => {
+    try {
+      setStatus("voice-status", "Uniendo la narración…");
+      const { voice, music, volume } = await narrationBuffer();
+      saveBlob(encodeStereoWav(voice, music, volume), `${narrName()}.wav`);
+      setStatus("voice-status", "✓ Narración WAV descargada.");
+    } catch (e) { alertStatus("voice-status", e.message); }
+  });
+});
+$("btn-narr-mp3").addEventListener("click", () => {
+  if (busy || !project) return;
+  withBusy(async () => {
+    try {
+      setStatus("voice-status", "Uniendo la narración…");
+      const { voice, music, volume } = await narrationBuffer();
+      const mp3 = await encodeMp3(voice, music, volume, { signal: jobAbort.signal, onProgress: (f) => setStatus("voice-status", `Creando MP3… ${Math.round(f * 100)} %`) });
+      saveBlob(mp3, `${narrName()}.mp3`);
+      setStatus("voice-status", `✓ Narración MP3 descargada (${(mp3.size / 1048576).toFixed(1)} MB).`);
+    } catch (e) { alertStatus("voice-status", e.name === "AbortError" ? "Detenido." : e.message); }
+  });
 });
 $("btn-browser-voice").addEventListener("click", async () => {
   if (busy || !project) return;
@@ -1033,7 +1158,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
   const pending = pendingFor("edge");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const deep = Number($("in-deep").value);
-  const style = samStyle() ? voiceSettings(samStyle(), "neutral", 1) : null;
+  const style = styleSettings();
   await withBusy(async () => {
     let cap, done = 0, msg = null, failed = false;
     // Durante la grabación el botón principal se vuelve "■ Detener grabación".
@@ -1048,15 +1173,21 @@ $("btn-browser-voice").addEventListener("click", async () => {
         checkStop();
         // Si pulsas “Dejar de compartir” en la barra de Chrome, se detiene como con ■.
         if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
-        setStatus("voice-status", `Grabando voz natural… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
-        const rec = await cap.record(sc.narration, voice, deep, style ? speechOpts(style) : null);
-        checkStop();
-        const { wav, duration } = style ? await styledWav(rec, style) : await trimmedWav(rec);
+        const label = `escena ${done + 1} de ${pending.length}`;
+        let wav, duration;
+        if (style) {
+          ({ wav, duration } = await recordStyled(cap, sc.narration, voice, style, (j, n) => setStatus("voice-status", `Grabando con ${presetById(studio().style).name.replace(/^🎙️\s*/, "")}… ${label} · frase ${j} de ${n} (no hagas otros sonidos)`)));
+        } else {
+          setStatus("voice-status", `Grabando voz natural… ${label} (no hagas otros sonidos)`);
+          const rec = await cap.record(sc.narration, voice, deep);
+          checkStop();
+          ({ wav, duration } = await trimmedWav(rec));
+        }
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
       }
-      msg = `Voz natural lista en ${done} escena(s). Baja al paso 4 para producir el video.`;
+      msg = `Voz ${style ? "con estilo SAM" : "natural"} lista en ${done} escena(s). Baja al paso 4 para producir el video.`;
     } catch (e) {
       failed = true;
       msg = `${e.message} (${done} de ${pending.length} escenas quedaron con voz)`;
@@ -1139,12 +1270,12 @@ $("btn-auto").addEventListener("click", async () => {
   try {
     if (!allScenes().length) {
       if ($("in-argument").value.trim().length < 20) return alertStatus("script-status", "Escribe primero el tema o argumento (al menos 20 caracteres), o sube un PDF.");
-      say("1/3 · Claude está escribiendo el guion…");
+      say("1/4 · Claude está escribiendo el guion…");
       await runAndWait($("btn-script"));
       if (halt() || !allScenes().length) return; // el error ya quedó a la vista
     }
     if (allScenes().some((x) => !x.image)) {
-      say("2/3 · Buscando imágenes…");
+      say("2/4 · Buscando imágenes…");
       await runAndWait($("btn-images"));
       if (halt()) return;
     }
@@ -1153,14 +1284,20 @@ $("btn-auto").addEventListener("click", async () => {
     project.voiceMethod = m;
     applyMethod();
     if (pendingFor(m).length) {
-      say("3/3 · Grabando la voz: comparte “Toda la pantalla” con el audio del sistema…");
+      say(`3/4 · Grabando la voz${styleSettings() ? ` con ${presetById(studio().style).name.replace(/^🎙️\s*/, "")}` : ""}: comparte “Toda la pantalla” con el audio del sistema…`);
       await runAndWait($("btn-generate"));
       if (halt()) return;
     }
     if (allScenes().every((x) => x.audio)) {
       await preparePreview();
       $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
-      say("Listo: revisa la vista previa, elige la música y pulsa 🎬 Producir video MP4.");
+      if ((await supportsExport()).ok) {
+        // Todo junto: voz con estilo + imágenes + música + intro y despedida → MP4.
+        say("4/4 · Fusionando voz, imágenes, música, intro y despedida en el video MP4…");
+        await runAndWait($("btn-export"));
+        if (halt()) return;
+        say($("download").querySelector("a") ? "Listo: tu video MP4 está en el paso 4 (puedes cambiar la música y volver a producirlo)." : "Revisa el paso 4: no se terminó de producir el video.");
+      } else say("Listo: revisa la vista previa, elige la música y pulsa 🎬 Producir video MP4.");
     } else {
       alertStatus("script-status", "⚡ Faltó la voz en algunas escenas: revisa el paso 3.");
     }
@@ -1177,8 +1314,11 @@ $("btn-auto").addEventListener("click", async () => {
 // Solo dos formas de voz: la del navegador (grabada) y la tuya (🎙 / 📁 por escena).
 const methodVoice = (m) => (m === "edge" ? $("in-browser-voice").value : "");
 /** Identifica voz + tono: si cambias cualquiera, esas escenas se vuelven a generar. */
-const samStyle = () => $("in-sam-style").value;
-const voiceKey = (m) => `${m}:${methodVoice(m)}:${samStyle() ? `sam-${samStyle()}` : Number($("in-deep").value).toFixed(2)}`;
+const styleKey = () => {
+  const st = studio();
+  return st.style ? `sam-${st.style}-${st.emotion}-${st.speed}-${st.pauses}-${+st.auto}${+st.emphasis}${+st.breaths}${+st.variable}` : Number($("in-deep").value).toFixed(2);
+};
+const voiceKey = (m) => `${m}:${methodVoice(m)}:${styleKey()}`;
 /** Escenas que necesitan voz con el método elegido: sin audio, solo texto o hechas con otra voz/tono.
  *  Tu grabación (🎙) y tus audios subidos (📁) siempre se respetan. */
 function pendingFor(m) {
@@ -1202,6 +1342,7 @@ function updateGenerateLabel() {
   const sc = allScenes();
   const voiced = sc.filter((s) => s.audio).length;
   $("voice-meta").textContent = sc.length ? `· ${voiced} de ${sc.length} escenas con audio` : "";
+  $("narration-dl").hidden = !sc.some((x) => x.audio && kindOf(x) !== "silent");
   if (m === "manual") return;
   const n = pendingFor(m).length;
   if (recordingVoice) return;
@@ -1434,9 +1575,4 @@ async function withBusy(fn) {
 }
 window.addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });
 
-initStudio({
-  getProjectText: () => (project ? allScenes().map((s) => (s.narration ?? "").trim()).filter(Boolean).join("\n\n") : ""),
-  show: () => { stopAllSounds(); $("view-app").hidden = true; $("view-studio").hidden = false; $("btn-studio").hidden = true; $("btn-new").hidden = true; window.scrollTo(0, 0); },
-  hide: () => { $("view-studio").hidden = true; $("view-app").hidden = false; $("btn-studio").hidden = false; $("btn-new").hidden = false; },
-});
 boot();
