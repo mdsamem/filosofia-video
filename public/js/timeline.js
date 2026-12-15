@@ -53,12 +53,15 @@ export function buildTimeline(p) {
     const start = t;
     const audioEnd = start + dur;
     const end = audioEnd + (i < p.scenes.length - 1 ? GAP : 0.6);
-    scenes.push({ index: i, start, end, audioStart: start, audioEnd, mood: s.mood, onScreenText: s.onScreenText, img: s.img ?? null, credit: s.credit ?? "" });
-    const phrases = chunkPhrases(s.narration);
+    // Silencios de dirección ya incluidos en el audio (pausa antes/después de la escena).
+    const padB = Math.min(dur * 0.4, Number(s.pauseBefore) || 0), padA = Math.min(dur * 0.4, Number(s.pauseAfter) || 0);
+    scenes.push({ index: i, start, end, audioStart: start, audioEnd, mood: s.mood, onScreenText: s.onScreenText, titleText: s.titleText ?? "", camera: s.camera ?? "", transition: s.transition ?? "", music: s.music ?? "", musicIntensity: s.musicIntensity, img: s.img ?? null, credit: s.credit ?? "" });
+    // Los subtítulos no muestran las marcas de énfasis (*…*) ni de pausa ([pausa N]).
+    const phrases = chunkPhrases(String(s.narration ?? "").replace(/\[pausa[^\]]*\]/gi, " ").replace(/\*/g, ""));
     const weights = phrases.map((x) => x.length + 4);
     const sum = weights.reduce((a, b) => a + b, 0) || 1;
-    const usable = Math.max(0.3, dur - 0.15);
-    let c = start + 0.05;
+    const usable = Math.max(0.3, dur - 0.15 - padB - padA);
+    let c = start + 0.05 + padB;
     phrases.forEach((text, k) => {
       const d = (weights[k] / sum) * usable;
       subtitles.push({ start: c, end: c + d, text, scene: i });

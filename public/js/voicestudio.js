@@ -501,5 +501,5 @@ export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, b
     src.connect(input);
     src.start(x.at);
   }
-  return normalizeVoice(await ctx.startRendering());
+  return normalizeVoice(await ctx.startRendering(), settings.level ?? 0.125);
 }

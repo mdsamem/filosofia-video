@@ -14,14 +14,14 @@ export default async (req) => {
     return fail(400, "Petición incompleta.");
   }
   try {
-    const raw = await claudeJson({ system: RULES, user: sectionPrompt({ argument, outline, index, minutes: body?.minutes }), schema: sectionSchema, maxTokens: 4000 });
+    const raw = await claudeJson({ system: RULES, user: sectionPrompt({ argument, outline, index, minutes: body?.minutes }), schema: sectionSchema, maxTokens: 7000 });
     let scenes = normalizeScenes(raw);
     // Si quedó corta (menos del 85 %), se le pide a Claude que la complete una vez.
     const target = sectionPlan(body?.minutes).wordsPerSection;
     const have = scenes.reduce((a, s) => a + countWords(s.narration), 0);
     if (have < target * 0.85) {
       try {
-        const more = await claudeJson({ system: RULES, user: continuePrompt({ argument, outline, index, minutes: body?.minutes, scenes }), schema: sectionSchema, maxTokens: 3000 });
+        const more = await claudeJson({ system: RULES, user: continuePrompt({ argument, outline, index, minutes: body?.minutes, scenes }), schema: sectionSchema, maxTokens: 5000 });
         scenes = [...scenes, ...normalizeScenes(more)];
       } catch {
         /* si falla el complemento, se queda lo que ya estaba */

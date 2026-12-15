@@ -37,7 +37,9 @@ test("normalización del guion: limpia, recorta y corrige ánimos", () => {
   assert.equal(o.sections.length, 2);
   assert.throws(() => normalizeOutline({ sections: [{ heading: "A" }] }, 10));
   const s = normalizeScenes({ scenes: [{ narration: "  Hola   mundo. ", onScreenText: "Clave.", mood: "TENSION" }, { narration: "x", onScreenText: "", mood: "otro" }] });
-  assert.deepEqual(s, [{ narration: "Hola mundo.", onScreenText: "Clave", mood: "tension" }]);
+  assert.equal(s.length, 1);
+  assert.deepEqual({ narration: s[0].narration, onScreenText: s[0].onScreenText, mood: s[0].mood }, { narration: "Hola mundo.", onScreenText: "Clave", mood: "tension" });
+  assert.equal(s[0].voice, "normal"); // dirección por defecto si Claude no la manda
   assert.equal(pickEnum("Calma", ["calma"], "z"), "calma");
 });
 

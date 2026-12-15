@@ -228,3 +228,9 @@ a.btn.disabled { opacity: 0.5; pointer-events: none; }
 .meter { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #6fd39b, #f3c969, #ff6b6b); transition: width 80ms linear; }
 @media (max-width: 700px) { .prompter-text { font-size: 20px; } .field.inline { flex-wrap: wrap; } }
+
+/* Dirección por escena */
+.scene-dir { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.scene-dir select, .scene-dir input { font-size: 12px; padding: 4px 6px; height: auto; width: auto; }
+.scene-dir .dir-title { flex: 1 1 200px; min-width: 160px; }
+.scene-dir .dir-visual { flex: 1 1 100%; font-style: italic; }

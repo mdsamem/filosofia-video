@@ -62,6 +62,20 @@ En **🎙 Mi voz / sin voz**, **🎙 Grabar mi voz** abre un teleprompter: muest
 
 El MP4 se dibuja en un lienzo de memoria normal (no de la tarjeta de video) y, si el navegador pierde el lienzo (“Failed to construct 'VideoFrame': Invalid source state”), se rehace y continúa. Se guardan pocas imágenes preparadas a la vez y se pide al equipo no suspender la pantalla durante la exportación.
 
+## Director audiovisual (guiones con etiquetas)
+
+En el paso 1, **¿Cómo usar tu texto?**:
+- **✍️ Claude escribe el guion** a partir del argumento (y respeta sus etiquetas).
+- **🎬 Mi texto ya es el guion**: Claude lo divide en escenas y lo dirige **sin cambiar las palabras** (`/api/direct`, por bloques de ~2 600 caracteres). Se verifica que al menos el 92 % de las palabras sea idéntico; si no, se usa el texto original. Si Claude no responde, se arma igual con el texto y sus etiquetas.
+
+Etiquetas que entiende y **no se leen en voz alta**: `[TÍTULO]`, `[SUBTÍTULO]`, `[TEXTO EN PANTALLA]` (texto elegante en pantalla), `[VOZ INTENSA]`, `[VOZ SUAVE]`, `[VOZ REFLEXIVA]`, `[VOZ DRAMÁTICA]`, `[VOZ INSPIRADORA]`, `[PAUSA]` / `[PAUSA 2s]` (silencio real), `[ÉNFASIS]`, `[IMAGEN: …]`, `[MÚSICA: …]`, `[TRANSICIÓN: …]` y encabezados de storyboard (`ESCENA 03`, `VISUAL:`, `EMOCIÓN:`…).
+
+Cada escena guarda su dirección (editable en el paso 2): título en pantalla, emoción, voz (intensidad, velocidad, pausas antes/después), imagen (metáfora visual + búsqueda para Wikimedia), cámara (zoom lento, fija, paneo, travelling, suave), transición (fundido, disolvencia, corte, zoom) y música. La voz de cada escena se ajusta sin volver a grabar.
+
+## Música
+
+14 estilos generados en el navegador (originales, sin derechos de autor ni reclamos): 5 de piano + Piano minimalista, Ambient filosófico, Cinemático emotivo, Inspirador, Épico cinematográfico, Chill ambient, Documental, Ambient oscuro y Amanecer. **🎬 Automática por escena** usa la música que el director eligió para cada parte (máximo 4 estilos, partes de al menos 25 s, transiciones de 4 s).
+
 ## Pruebas
 
 ```bash

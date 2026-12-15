@@ -1,8 +1,8 @@
 // Controlador de la app: proyectos, guion, voz, vista previa y exportación.
-import { getConfig, getPassword, imageQueries, setJobSignal, Stopped, makeOutline, makeSection, makeShort, readPdf, setPassword } from "./api.js";
+import { directScript, getConfig, getPassword, imageQueries, setJobSignal, Stopped, makeOutline, makeSection, makeShort, readPdf, setPassword } from "./api.js";
 import { creditLine, downloadImage, searchImages, shortCredit } from "./images.js";
 import { assemble, createPlayer, decode, encodeWav, mix, silentWav } from "./audio.js";
-import { LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
+import { AUTO_MUSIC, LEGACY_MUSIC, MUSIC_PRESETS, renderMusic } from "./music.js";
 import { extractText, MAX_PDF_BYTES, MAX_SCANNED_BYTES, toBase64 } from "./pdf.js";
 import { loudness, say, spanishBrowserVoices, startCapture, supported as browserVoiceSupported, systemAudioPossible, trimSilence } from "./browservoice.js";
 import { exportMp4, supportsExport } from "./export.js";
@@ -162,6 +162,7 @@ async function openProject(id) {
   $("in-argument").value = project.argument;
   updateArgCount();
   $("in-minutes").value = String(project.minutes);
+  $("in-script-mode").value = project.scriptMode === "direct" ? "direct" : "write";
   $("in-channel").value = project.channel;
   $("in-deep").value = String(project.deep ?? 0.9);
   updateDeepLabel();
@@ -188,7 +189,7 @@ function migrateNaturalVoices() {
 }
 
 const persist = debounce(() => project && saveProject(project).then(refreshList), 500);
-for (const [id, key, num] of [["in-argument", "argument"], ["in-minutes", "minutes", true], ["in-channel", "channel"], ["in-title", "title"]]) {
+for (const [id, key, num] of [["in-argument", "argument"], ["in-minutes", "minutes", true], ["in-channel", "channel"], ["in-title", "title"], ["in-script-mode", "scriptMode"]]) {
   $(id).addEventListener("input", () => {
     if (!project) return;
     project[key] = num ? Number($(id).value) : $(id).value;
@@ -219,7 +220,7 @@ const musicMode = () => {
 function renderMusicOptions() {
   if (!project) return;
   const mode = musicMode();
-  const opts = [{ id: "none", name: "Sin música", desc: "Solo la voz." }, ...MUSIC_PRESETS];
+  const opts = [{ id: "none", name: "Sin música", desc: "Solo la voz." }, AUTO_MUSIC, ...MUSIC_PRESETS];
   if (project.music) opts.push({ id: "file", name: "Mi música", desc: project.musicName || "Archivo propio" });
   $("music-options").innerHTML = opts
     .map((o) => `<div class="music-opt ${o.id === mode ? "active" : ""}" data-id="${o.id}" role="button" tabindex="0"><div><b>${esc(o.name)}</b><span class="muted small">${esc(o.desc)}</span></div>${o.id === "none" ? "" : `<button class="btn tiny music-listen" type="button" data-id="${o.id}" title="Escuchar">▶</button>`}</div>`)
@@ -234,13 +235,75 @@ function updateVolLabel() {
 }
 const musicCache = new Map();
 /** Pista de música para una duración (las generadas se guardan en memoria). */
-async function musicBuffer(mode, seconds) {
+async function musicBuffer(mode, seconds, tl = null) {
   if (mode === "none") return null;
   if (mode === "file") return project.music ? decode(project.music).catch(() => null) : null;
+  if (mode === "auto") {
+    if (tl) return autoMusic(tl);
+    // muestra para escuchar: el estilo que más se usa en las escenas
+    mode = topMusic() ?? "piano";
+  }
   // Las muestras (menos de un minuto) se generan aparte; el video usa el bucle completo.
   const key = seconds < 60 ? `${mode}:sample` : mode;
   if (!musicCache.has(key)) musicCache.set(key, renderMusic(mode, seconds < 60 ? seconds : Infinity));
   return musicCache.get(key);
+}
+/** El estilo de música que más eligió el director en las escenas. */
+function topMusic() {
+  const count = {};
+  for (const x of allScenes()) if (x.music) count[x.music] = (count[x.music] ?? 0) + 1;
+  return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+/** Partes del video con su estilo de música (al menos 25 s cada una, máximo 4 estilos). */
+function musicPlan(tl) {
+  let last = null;
+  const raw = tl.scenes.map((x) => {
+    last = x.music && MUSIC_NAMES[x.music] ? x.music : last;
+    return { id: last, a: x.start, b: x.end, w: x.musicIntensity ?? 40 };
+  });
+  const first = raw.find((x) => x.id)?.id ?? topMusic() ?? "piano";
+  for (const x of raw) x.id ??= first;
+  // Máximo 4 estilos: los poco usados toman el más usado.
+  const dur = {};
+  for (const x of raw) dur[x.id] = (dur[x.id] ?? 0) + (x.b - x.a);
+  const keep = Object.entries(dur).sort((p, q) => q[1] - p[1]).slice(0, 4).map(([id]) => id);
+  for (const x of raw) if (!keep.includes(x.id)) x.id = keep[0];
+  const segs = [];
+  for (const x of raw) {
+    const cur = segs.at(-1);
+    if (cur && cur.id === x.id) { cur.b = x.b; cur.w.push(x.w); }
+    else segs.push({ id: x.id, a: x.a, b: x.b, w: [x.w] });
+  }
+  // Partes cortas (< 25 s) se unen a la anterior: la música no debe cambiar a cada rato.
+  for (let k = segs.length - 1; k > 0; k--) if (segs[k].b - segs[k].a < 25) { segs[k - 1].b = segs[k].b; segs[k - 1].w.push(...segs[k].w); segs.splice(k, 1); }
+  if (segs.length > 1 && segs[0].b - segs[0].a < 25) { segs[1].a = segs[0].a; segs[1].w.push(...segs[0].w); segs.shift(); }
+  // Fusiona vecinos iguales que quedaron juntos.
+  for (let k = segs.length - 1; k > 0; k--) if (segs[k].id === segs[k - 1].id) { segs[k - 1].b = segs[k].b; segs[k - 1].w.push(...segs[k].w); segs.splice(k, 1); }
+  if (segs.length) { segs[0].a = 0; segs.at(-1).b = tl.total; }
+  return segs.map((x) => ({ id: x.id, a: x.a, b: x.b, gain: 0.6 + (x.w.reduce((p, q) => p + q, 0) / x.w.length / 100) * 0.8 }));
+}
+/** 🎬 Música automática: une los estilos de cada parte con transiciones de 4 s. */
+async function autoMusic(tl) {
+  const segs = musicPlan(tl);
+  const SRm = 48000, X = 2; // medio cruce (s)
+  const len = Math.ceil(tl.total * SRm);
+  const out = new AudioBuffer({ numberOfChannels: 2, length: len, sampleRate: SRm });
+  for (let k = 0; k < segs.length; k++) {
+    const sg = segs[k];
+    const loop = await musicBuffer(sg.id, Infinity);
+    const from = Math.max(0, Math.round((sg.a - (k ? X : 0)) * SRm)), to = Math.min(len, Math.round((sg.b + (k < segs.length - 1 ? X : 0)) * SRm));
+    const fadeIn = k ? 2 * X * SRm : 0, fadeOut = k < segs.length - 1 ? 2 * X * SRm : 0;
+    for (let c = 0; c < 2; c++) {
+      const src = loop.getChannelData(Math.min(c, loop.numberOfChannels - 1)), dst = out.getChannelData(c), L = src.length;
+      for (let i = from; i < to; i++) {
+        let g = sg.gain;
+        if (fadeIn && i - from < fadeIn) g *= (i - from) / fadeIn;
+        if (fadeOut && to - i < fadeOut) g *= (to - i) / fadeOut;
+        dst[i] += src[(i - from) % L] * g;
+      }
+    }
+  }
+  return out;
 }
 let musicSample = null;
 function stopMusicSample() {
@@ -579,8 +642,14 @@ $("btn-images").addEventListener("click", async () => {
   if (!pending.length) return setStatus("images-status", "Todas las escenas ya tienen imagen. Usa ↻ Otra o ✕ en cada escena para cambiarlas.");
   await withBusy(async () => {
     try {
-      setStatus("images-status", "Claude está eligiendo qué imagen va en cada escena…");
-      const { queries } = await imageQueries(project.title, pending.map((x) => ({ narration: x.narration, onScreenText: x.onScreenText })));
+      // Las escenas dirigidas ya traen su búsqueda (metáfora visual); Claude elige solo las que faltan.
+      const ask = pending.filter((x) => !x.imageQuery);
+      let asked = [];
+      if (ask.length) {
+        setStatus("images-status", "Claude está eligiendo qué imagen va en cada escena…");
+        asked = (await imageQueries(project.title, ask.map((x) => ({ narration: x.narration, onScreenText: x.onScreenText })))).queries;
+      }
+      const queries = pending.map((x) => x.imageQuery || asked[ask.indexOf(x)] || x.onScreenText || "philosophy");
       let done = 0, failed = 0;
       const queue = pending.map((x, i) => [x, queries[i]]);
       // De 3 en 3, en orden, para no saturar a Wikimedia y evitar repetir imágenes.
@@ -676,6 +745,7 @@ $("btn-script").addEventListener("click", async () => {
   if (argument.length < 20) return alertStatus("script-status", "Escribe el argumento (al menos 20 caracteres).");
   if (allScenes().length && !confirmInline($("btn-script"))) return alertStatus("script-status", "Esto reemplaza el guion actual. Pulsa otra vez para confirmar.");
   if (isShort()) return generateShort(argument, false);
+  if (project.scriptMode === "direct") return directMyScript(argument);
   await withBusy(async () => {
     try {
       setStatus("script-status", "Creando el esquema…");
@@ -692,7 +762,8 @@ $("btn-script").addEventListener("click", async () => {
         renderScript();
         await saveProject(project);
       }
-      setStatus("script-status", "Guion listo. Revísalo y edítalo si quieres.");
+      useDirectorMusic();
+      setStatus("script-status", "Guion listo, con dirección por escena (voz, imagen, cámara y música). Revísalo y edítalo si quieres.");
     } catch (e) {
       alertStatus("script-status", e.message);
     }
@@ -700,6 +771,62 @@ $("btn-script").addEventListener("click", async () => {
     await refreshList();
   });
 });
+
+/** Si el director eligió música por escena y no has elegido otra, se usa la automática. */
+function useDirectorMusic() {
+  if (allScenes().some((x) => x.music) && (project.musicMode ?? "piano") === "piano") {
+    project.musicMode = "auto";
+    renderMusicOptions();
+  }
+}
+/** Divide el texto en bloques por párrafos (igual que el servidor) para dirigirlo por partes. */
+function splitBlocks(text, max = 2600) {
+  const paras = String(text).replace(/\r/g, "").split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  let cur = "";
+  for (const p of paras) {
+    if (cur && cur.length + p.length + 2 > max) { out.push(cur); cur = ""; }
+    if (p.length > max) {
+      for (const x of p.match(/[^.!?…]+[.!?…]*\s*/g) ?? [p]) {
+        if (cur && cur.length + x.length > max) { out.push(cur.trim()); cur = ""; }
+        cur += x;
+      }
+    } else cur += (cur ? "\n\n" : "") + p;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+/** 🎬 “Mi texto ya es el guion”: Claude lo divide en escenas y lo dirige sin cambiar las palabras. */
+async function directMyScript(text) {
+  await withBusy(async () => {
+    try {
+      const blocks = splitBlocks(text);
+      project.outline = null;
+      project.sections = blocks.map((_, i) => ({ heading: blocks.length > 1 ? `Parte ${i + 1}` : "Guion", scenes: [] }));
+      renderScript();
+      const notes = [];
+      for (let i = 0; i < blocks.length; i++) {
+        checkStop();
+        setStatus("script-status", `🎬 Claude está dirigiendo tu guion… parte ${i + 1} de ${blocks.length} (voz, pausas, imágenes y música por escena)`);
+        const r = await retry(() => directScript(blocks[i], i, blocks.length, project.title));
+        if (i === 0 && r.title) { project.title = r.title; $("in-title").value = r.title; }
+        if (r.scenes[0]?.titleText && blocks.length > 1) project.sections[i].heading = r.scenes[0].titleText.slice(0, 60);
+        project.sections[i].scenes = r.scenes.map((x) => ({ ...x, id: uid(), audio: null, duration: 0 }));
+        if (r.offline) notes.push(`parte ${i + 1}: Claude no respondió (${r.offline}); se armó con tu texto y sus etiquetas`);
+        else if (!r.faithful) notes.push(`parte ${i + 1}: Claude cambió palabras (${r.coverage} % igual); se usó tu texto original`);
+        renderScript();
+        await saveProject(project);
+      }
+      useDirectorMusic();
+      const n = allScenes().length;
+      (notes.length ? alertStatus : setStatus)("script-status", `Guion dirigido: ${n} escenas con tu texto tal cual. Revisa la voz, la música y la cámara de cada escena.${notes.length ? ` Nota — ${notes.join("; ")}.` : ""}`);
+    } catch (e) {
+      alertStatus("script-status", e.message);
+    }
+    await saveProject(project);
+    await refreshList();
+  });
+}
 
 async function regenerateSection(i) {
   if (busy || !project?.outline) return;
@@ -773,6 +900,26 @@ function specialBlock(kind) {
   return el;
 }
 
+const MUSIC_NAMES = Object.fromEntries(MUSIC_PRESETS.map((m) => [m.id, m.name]));
+const EMO_LABEL = { reflexiva: "reflexiva", inspiradora: "inspiradora", triste: "triste", esperanzadora: "esperanzadora", intensa: "intensa", dramatica: "dramática", tranquila: "tranquila", misteriosa: "misteriosa" };
+/** Controles de dirección de la escena: título en pantalla, voz, música, cámara y transición. */
+function bindDirection(node, sc) {
+  const t = node.querySelector(".dir-title"), v = node.querySelector(".dir-voice"), m = node.querySelector(".dir-music"), c = node.querySelector(".dir-camera"), tr = node.querySelector(".dir-transition");
+  m.innerHTML = `<option value="">🎵 Música: la del video</option>` + MUSIC_PRESETS.map((x) => `<option value="${x.id}">🎵 ${esc(x.name)}</option>`).join("");
+  t.value = sc.titleText ?? "";
+  v.value = sc.voice ?? "normal";
+  m.value = sc.music ?? "";
+  c.value = sc.camera ?? "zoom lento";
+  tr.value = sc.transition ?? "fundido";
+  const vis = [sc.emotion ? `🎭 ${EMO_LABEL[sc.emotion] ?? sc.emotion}` : "", sc.visual ? `🖼 ${sc.visual}` : "", sc.pauseBefore ? `⏸ ${sc.pauseBefore} s antes` : "", sc.pauseAfter ? `⏸ ${sc.pauseAfter} s después` : ""].filter(Boolean);
+  node.querySelector(".dir-visual").textContent = vis.join(" · ");
+  t.addEventListener("input", () => { sc.titleText = t.value; invalidatePreview(); persist(); });
+  v.addEventListener("change", () => { sc.voice = v.value; sc.intensity = { intensa: 85, suave: 30, dramatica: 70, inspiradora: 65, reflexiva: 40 }[v.value] ?? 50; persist(); scheduleRestyle(); });
+  m.addEventListener("change", () => { sc.music = m.value; invalidatePreview(); persist(); });
+  c.addEventListener("change", () => { sc.camera = c.value; invalidatePreview(); persist(); });
+  tr.addEventListener("change", () => { sc.transition = tr.value; invalidatePreview(); persist(); });
+}
+
 function sceneEl(sc, n, si, ci) {
   const node = $("tpl-scene").content.firstElementChild.cloneNode(true);
   node.querySelector(".scene-num").textContent = `#${n}`;
@@ -791,6 +938,7 @@ function sceneEl(sc, n, si, ci) {
   };
   refresh();
   bindSceneImage(node, sc);
+  bindDirection(node, sc);
   key.addEventListener("input", () => { sc.onScreenText = key.value; invalidatePreview(); persist(); });
   mood.addEventListener("change", () => { sc.mood = mood.value; invalidatePreview(); persist(); });
   text.addEventListener("input", () => {
@@ -917,11 +1065,11 @@ async function useAudio(sc, blob, kind) {
   }
   sc.raw = rawBlob;
   let out = { wav: blob, duration: buf.duration };
-  if (kind === "mic" || mineSettings()) {
-    try { out = await styledFromRaw(raw, kind); } catch (e) { console.warn("estilo", e); }
+  if (kind === "mic" || mineSettings() || hasDirection(sc)) {
+    try { out = await styledFromRaw(raw, kind, sc); } catch (e) { console.warn("estilo", e); }
   }
   setAudio(sc, out.wav, kind, out.duration);
-  sc.styleKey = mineKey();
+  sc.styleKey = fullKey(sc);
   persist();
   const st = studio().mineStyle;
   setStatus("voice-status", `${kind === "mic" ? "Grabación guardada" : "Audio guardado"}${st ? ` con “${presetById(st).name.replace(/^🎙️\s*/, "")}”` : ""}.`);
@@ -1098,10 +1246,42 @@ const mineKey = () => {
   return st.mineStyle ? `mine-${st.mineStyle}-${st.emotion}-${st.speed}-${st.pauses}-${+st.auto}${+st.breaths}${+st.variable}` : "mine-natural";
 };
 const keyFor = (kind) => (isMine(kind) ? mineKey() : styleKey());
-/** Grabación original → audio con el estilo actual (o tal cual). */
-async function styledFromRaw(raw, kind = "browser") {
-  const settings = isMine(kind) ? mineSettings() : styleSettings();
-  const out = settings ? await styleRaw(raw, settings, styleOpts()) : raw;
+// Dirección de la escena (de las etiquetas [VOZ INTENSA], [PAUSA]… o de Claude).
+const hasDirection = (sc) => !!(sc && (sc.voice && sc.voice !== "normal" || sc.speed && sc.speed !== "normal" || sc.pauseBefore || sc.pauseAfter || (sc.intensity != null && sc.intensity !== 50)));
+const dirKey = (sc) => (hasDirection(sc) ? `|${sc.voice}-${sc.intensity}-${sc.speed}-${sc.pauseBefore ?? 0}-${sc.pauseAfter ?? 0}` : "");
+const fullKey = (sc) => `${keyFor(kindOf(sc))}${dirKey(sc)}`;
+/** Ajusta el estilo a la interpretación pedida para la escena. */
+function directed(settings, sc) {
+  if (!settings || !hasDirection(sc)) return settings;
+  const d = { ...settings };
+  const v = sc.voice ?? "normal";
+  const m = { intensa: { rate: 1.05, presence: 3, comp: 0.2, level: 0.15 }, suave: { rate: 0.95, presence: -1.5, comp: -0.15, air: -1, reverb: 0.03, level: 0.105 }, reflexiva: { rate: 0.92, pause: 1.25 }, dramatica: { rate: 0.93, pause: 1.35, low: 1.5, reverb: 0.04, comp: 0.1 }, inspiradora: { rate: 1.03, presence: 1.5, air: 1, level: 0.135 } }[v] ?? {};
+  const i = (Number(sc.intensity ?? 50) - 50) / 50; // −1 … +1
+  d.rate *= (m.rate ?? 1) * ({ lenta: 0.92, rapida: 1.08 }[sc.speed] ?? 1);
+  d.presence += (m.presence ?? 0) + i * 1.5;
+  d.comp = Math.min(1, Math.max(0, d.comp + (m.comp ?? 0) + i * 0.1));
+  d.air += m.air ?? 0;
+  d.low += m.low ?? 0;
+  d.reverb = Math.max(0, d.reverb + (m.reverb ?? 0));
+  d.pause *= m.pause ?? 1;
+  d.level = (m.level ?? 0.125) * (1 + i * 0.12);
+  return d;
+}
+/** Silencio antes y después (pausas de dirección). */
+function padBuffer(buf, before = 0, after = 0) {
+  if (!before && !after) return buf;
+  const sr = buf.sampleRate, a = Math.round(before * sr);
+  const out = new AudioBuffer({ numberOfChannels: 1, length: buf.length + a + Math.round(after * sr), sampleRate: sr });
+  out.copyToChannel(buf.getChannelData(0), 0, a);
+  return out;
+}
+/** Grabación original → audio con el estilo actual (o tal cual) y la dirección de la escena. */
+async function styledFromRaw(raw, kind = "browser", sc = null) {
+  const base = isMine(kind) ? mineSettings() : styleSettings();
+  // Con voz natural pero con dirección (p. ej. [VOZ INTENSA]), se aplica un estilo neutro mínimo.
+  const settings = base ? directed(base, sc) : hasDirection(sc) && (sc.voice ?? "normal") !== "normal" || sc?.speed && sc.speed !== "normal" ? directed({ ...voiceSettings("documental", "neutral", 1), toneShift: 1, shift: 1, low: 0, warm: 0, presence: 0, air: 0, lowpass: 16000, comp: 0.35, reverb: 0, room: 0.5, rate: 1, pause: 1 }, sc) : null;
+  let out = settings ? await styleRaw(raw, settings, styleOpts()) : raw;
+  out = padBuffer(out, sc?.pauseBefore ?? 0, sc?.pauseAfter ?? 0);
   return { wav: encodeWav(out), duration: out.duration };
 }
 // Una sola autorización para compartir sirve para ▶ Probar y ⏺ Grabar voz.
@@ -1149,7 +1329,7 @@ function scheduleRestyle() {
   restyleGen++;
   restyleTimer = setTimeout(() => restyleAll(), 450);
 }
-const needsRestyle = () => allScenes().filter((x) => x.raw && (kindOf(x) === "browser" || isMine(kindOf(x))) && x.styleKey !== keyFor(kindOf(x)));
+const needsRestyle = () => allScenes().filter((x) => x.raw && (kindOf(x) === "browser" || isMine(kindOf(x))) && x.styleKey !== fullKey(x));
 function restyleAll() {
   if (restyleRun) return restyleRun.then(() => (needsRestyle().length ? restyleAll() : true));
   const todo = needsRestyle();
@@ -1164,9 +1344,9 @@ function restyleAll() {
       if (gen !== restyleGen) break; // cambiaste otra vez el estilo: empieza de nuevo
       setStatus("voice-status", `🎨 Aplicando “${name}”… escena ${++n} de ${todo.length}`);
       try {
-        const kind = kindOf(sc), key = keyFor(kind);
+        const kind = kindOf(sc), key = fullKey(sc);
         const raw = await decode(sc.raw);
-        const { wav, duration } = await styledFromRaw(raw, kind);
+        const { wav, duration } = await styledFromRaw(raw, kind, sc);
         if (gen !== restyleGen) break;
         setAudio(sc, wav, kind, duration, sc.voiceKey);
         sc.styleKey = key;
@@ -1196,7 +1376,7 @@ async function narrationBuffer() {
     t += b.duration + gap;
   }
   const voice = await ctx.startRendering();
-  const music = await musicBuffer(musicMode(), Math.max(60, total));
+  const music = await musicBuffer(musicMode(), Math.max(60, total), musicMode() === "auto" ? buildTimeline({ title: "", channel: "", scenes: sc.map((x, i) => ({ ...x, duration: bufs[i].duration })) }) : null);
   return { voice, music, volume: Math.min(0.35, (project.musicVolume ?? 0.12) * 1.2) };
 }
 const narrName = () => `narracion-${(project.title || "video").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "video"}`;
@@ -1254,9 +1434,9 @@ $("btn-browser-voice").addEventListener("click", async () => {
         if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
         setStatus("voice-status", `Grabando con Google español… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
         const raw = await recordRaw(cap, sc.narration, voice, { emphasis: studio().emphasis, silentMsg: SILENT_MSG, check: checkStop });
-        const { wav, duration } = await styledFromRaw(raw);
+        const { wav, duration } = await styledFromRaw(raw, "browser", sc);
         sc.raw = encodeWav(raw);
-        sc.styleKey = styleKey();
+        sc.styleKey = fullKey(sc);
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
@@ -1599,7 +1779,8 @@ async function buildPreview() {
     tl.aiVoice = sc.some((s) => SYNTH.has(kindOf(s)));
     tl.showCredits = project.showCredits !== false;
     if (musicMode() !== "none" && musicMode() !== "file") setStatus("export-status", "Generando la música de fondo…");
-    const music = await musicBuffer(musicMode(), tl.total);
+    if (musicMode() === "auto") setStatus("export-status", "Generando la música de cada parte (puede tardar un poco la primera vez)…");
+    const music = await musicBuffer(musicMode(), tl.total, tl);
     const mx = await mix(tl, voices, music, project.musicVolume ?? 0.12);
     if (my !== previewGen) continue;
     timeline = tl;

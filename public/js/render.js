@@ -124,9 +124,15 @@ function sceneImage(ctx, W, H, scene, t, alpha) {
   if (!scene?.img || alpha <= 0) return;
   const comp = composite(scene.img, W, H);
   const k = Math.min(1, Math.max(0, (t - scene.start) / Math.max(1, scene.end - scene.start + 0.8)));
-  const zoom = 1.03 + 0.09 * k;
   const dir = scene.index % 2 ? 1 : -1;
-  const dx = (k - 0.5) * W * 0.035 * dir, dy = (k - 0.5) * H * 0.02;
+  // Movimiento de cámara elegido por el director (por defecto, zoom lento tipo Ken Burns).
+  let zoom = 1.03 + 0.09 * k, dx = (k - 0.5) * W * 0.035 * dir, dy = (k - 0.5) * H * 0.02;
+  if (scene.camera === "camara fija") { zoom = 1.04; dx = 0; dy = 0; }
+  else if (scene.camera === "paneo") { zoom = 1.14; dx = (k - 0.5) * W * 0.1 * dir; dy = 0; }
+  else if (scene.camera === "travelling") { zoom = 1.06 + 0.1 * k; dx = (k - 0.5) * W * 0.07 * dir; dy = (0.5 - k) * H * 0.03; }
+  else if (scene.camera === "movimiento suave") { zoom = 1.04 + 0.04 * k; dx = (k - 0.5) * W * 0.02 * dir; dy = 0; }
+  // Transición "zoom": la imagen entra con un acercamiento rápido.
+  if (scene.transition === "zoom") zoom += 0.18 * (1 - ease(Math.min(1, (t - scene.start) / 0.6)));
   ctx.globalAlpha = alpha;
   ctx.drawImage(comp, (W - W * zoom) / 2 + dx, (H - H * zoom) / 2 + dy, W * zoom, H * zoom);
   ctx.fillStyle = "rgba(0,0,0,0.42)";
@@ -146,11 +152,12 @@ export function drawFrame(ctx, W, H, tl, t) {
   const mood = scene?.mood ?? "calma";
 
   background(ctx, W, H, mood, i + 1, t, 1);
-  // Fundido con la escena anterior (0.8 s).
+  // Transición desde la escena anterior: fundido 0.8 s, disolvencia 1.4 s, corte o zoom.
   const prev = tl.scenes[i - 1];
-  if (prev && t - scene.start < 0.8) background(ctx, W, H, prev.mood, i, t, 1 - ease((t - scene.start) / 0.8));
+  const fd = { corte: 0.06, disolvencia: 1.4, zoom: 0.45 }[scene?.transition] ?? 0.8;
+  if (prev && t - scene.start < fd) background(ctx, W, H, prev.mood, i, t, 1 - ease((t - scene.start) / fd));
   // Imagen de la escena, con fundido desde la imagen anterior.
-  const fade = prev && t - scene.start < 0.8 ? ease((t - scene.start) / 0.8) : 1;
+  const fade = prev && t - scene.start < fd ? ease((t - scene.start) / fd) : 1;
   if (prev?.img && fade < 1) sceneImage(ctx, W, H, prev, t, 1 - (scene?.img ? 0 : fade));
   sceneImage(ctx, W, H, scene, t, prev?.img ? fade : scene?.img ? fade : 0);
   ctx.drawImage(vignette(ctx, W, H), 0, 0);
@@ -158,10 +165,14 @@ export function drawFrame(ctx, W, H, tl, t) {
   const p = PALETTES[mood] ?? PALETTES.calma;
   if (!inOutro && scene) {
     // Palabra clave: aparece con fundido y un leve ascenso.
-    const k = ease((t - scene.start - 0.15) / 0.7);
+    const k = ease((t - scene.start - 0.15 - (scene.titleText ? Math.min(4, Math.max(1.5, (scene.end - scene.start) * 0.6)) : 0)) / 0.7);
     const out = ease((scene.end - t) / 0.4);
     const titleCard = t < (tl.titleSec ?? TITLE_SEC);
-    if (scene.onScreenText && !titleCard) {
+    // Título de la escena ([TÍTULO] del guion): aparece al inicio, elegante, y no se narra.
+    const tDur = Math.min(4, Math.max(1.5, (scene.end - scene.start) * 0.6));
+    const sceneTitle = scene.titleText && !titleCard && t - scene.start < tDur;
+    if (sceneTitle) drawTitle(ctx, W, H, s, scene.titleText, t - scene.start, p, tDur, portrait);
+    if (scene.onScreenText && !titleCard && !sceneTitle) {
       ctx.globalAlpha = k * out;
       ctx.fillStyle = "#ffffff";
       ctx.font = `600 ${Math.round((portrait ? 78 : 64) * s)}px ${FONTS.title}`;

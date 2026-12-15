@@ -10,7 +10,18 @@ export const MUSIC_PRESETS = [
   { id: "piano-lluvia", name: "Piano y lluvia", desc: "Piano suave con lluvia de fondo." },
   { id: "piano-vals", name: "Vals lento", desc: "Piano solo a tres tiempos, sereno y elegante." },
   { id: "piano-melancolico", name: "Piano melancólico", desc: "Melodía sencilla y reflexiva, en menor." },
+  { id: "piano-minimal", name: "Piano minimalista", desc: "Pocas notas, mucho espacio. Para pensar despacio." },
+  { id: "ambient-filosofico", name: "Ambient filosófico", desc: "Capas cálidas que respiran, con campanas lejanas." },
+  { id: "cinematico-emotivo", name: "Cinemático emotivo", desc: "Cuerdas suaves y piano: emoción contenida." },
+  { id: "inspirador", name: "Inspirador", desc: "Pulso luminoso en mayor que empuja hacia adelante." },
+  { id: "epico", name: "Épico cinematográfico", desc: "Tambores graves, cuerdas y metales: momentos intensos." },
+  { id: "chill-ambient", name: "Chill ambient", desc: "Teclado eléctrico suave y relajado." },
+  { id: "documental", name: "Documental", desc: "Ostinato de piano neutro, para explicar con claridad." },
+  { id: "ambient-oscuro", name: "Ambient oscuro", desc: "Graves profundos y viento: misterio, miedo, tensión." },
+  { id: "amanecer", name: "Amanecer (esperanza)", desc: "Arpegios que suben y se abren: esperanza cinematográfica." },
 ];
+/** Música automática: cada escena usa el estilo que eligió el director (Claude), con transiciones suaves. */
+export const AUTO_MUSIC = { id: "auto", name: "🎬 Automática por escena", desc: "Cambia de estilo según la emoción de cada parte, con transiciones suaves." };
 /** Estilos de versiones anteriores → su equivalente de piano. */
 export const LEGACY_MUSIC = { contemplativa: "piano-vals", cosmos: "piano-nocturno", melancolia: "piano-melancolico", monasterio: "piano-lluvia" };
 
@@ -59,7 +70,7 @@ function pad(ctx, out, freq, t, dur, { type = "sawtooth", gain = 0.05, cutoff = 
 }
 
 /** Nota de piano: parciales con caída propia (los agudos se apagan antes), leve desafinación y golpe del martillo. */
-function pluck(ctx, out, freq, t, { gain = 0.08, decay = 3.2 } = {}) {
+function pluck(ctx, out, freq, t, { gain = 0.08, decay = 3.2, lite = false } = {}) {
   const g = ctx.createGain();
   g.gain.value = gain;
   const tone = ctx.createBiquadFilter();
@@ -67,8 +78,9 @@ function pluck(ctx, out, freq, t, { gain = 0.08, decay = 3.2 } = {}) {
   tone.frequency.setValueAtTime(Math.min(9000, freq * 9), t);
   tone.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 2.2), t + decay * 0.6);
   tone.connect(g).connect(out);
-  [[1, 1, 1], [2, 0.42, 0.75], [3, 0.2, 0.5], [4, 0.1, 0.38], [5, 0.05, 0.3]].forEach(([h, a, k]) => {
-    for (const det of h === 1 ? [-1.5, 1.5] : [0]) {
+  // "lite": 3 parciales y una sola cuerda, para estilos con muchas notas (se generan más rápido).
+  (lite ? [[1, 1, 1], [2, 0.42, 0.75], [3, 0.2, 0.5]] : [[1, 1, 1], [2, 0.42, 0.75], [3, 0.2, 0.5], [4, 0.1, 0.38], [5, 0.05, 0.3]]).forEach(([h, a, k]) => {
+    for (const det of h === 1 && !lite ? [-1.5, 1.5] : [0]) {
       const o = ctx.createOscillator();
       o.type = "sine";
       o.frequency.value = freq * h * (1 + 0.0004 * h * h); // inarmonicidad de la cuerda
@@ -167,6 +179,93 @@ function fog(ctx, out, total, seed = 11) {
   }
 }
 
+/** Golpe grave de tambor (timbal cinematográfico). */
+function drum(ctx, out, t, { gain = 0.5, freq = 70 } = {}) {
+  const o = ctx.createOscillator();
+  o.type = "sine";
+  o.frequency.setValueAtTime(freq * 1.8, t);
+  o.frequency.exponentialRampToValueAtTime(freq, t + 0.12);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+  o.connect(g).connect(out);
+  o.start(t);
+  o.stop(t + 1.3);
+  noiseHit(ctx, out, t, { gain: gain * 0.25, freq: 900, q: 0.8, decay: 0.25 });
+}
+/** Ruido filtrado corto (golpe, metal lejano, respiración del viento). */
+function noiseHit(ctx, out, t, { gain = 0.1, freq = 2000, q = 1, decay = 0.5, seed = 3 } = {}) {
+  const len = Math.ceil(ctx.sampleRate * (decay + 0.05));
+  const b = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = b.getChannelData(0);
+  const r = rng(seed + Math.floor(t * 100));
+  for (let i = 0; i < len; i++) d[i] = (r() * 2 - 1) * Math.exp((-5 * i) / len);
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  const f = ctx.createBiquadFilter();
+  f.type = "bandpass";
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  src.connect(f).connect(g).connect(out);
+  src.start(t);
+}
+/** Viento: ruido con filtro que se mueve lento. */
+function wind(ctx, out, total, level = 0.05) {
+  const len = Math.ceil(total * ctx.sampleRate);
+  const b = ctx.createBuffer(2, len, ctx.sampleRate);
+  const r = rng(41);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let last = 0;
+    for (let i = 0; i < len; i++) d[i] = last = last * 0.97 + (r() * 2 - 1) * 0.03;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  const f = ctx.createBiquadFilter();
+  f.type = "bandpass";
+  f.Q.value = 0.7;
+  f.frequency.value = 500;
+  const l = ctx.createOscillator();
+  l.frequency.value = 0.05;
+  const lg = ctx.createGain();
+  lg.gain.value = 300;
+  l.connect(lg).connect(f.frequency);
+  const g = ctx.createGain();
+  g.gain.value = level * 8;
+  src.connect(f).connect(g).connect(out);
+  src.start(0);
+  l.start(0);
+}
+/** Teclado eléctrico suave (tipo Rhodes): seno + armónico con trémolo. */
+function keys(ctx, out, freq, t, { gain = 0.04, decay = 4 } = {}) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  const trem = ctx.createGain();
+  trem.gain.value = 1;
+  const l = ctx.createOscillator();
+  l.frequency.value = 4.5;
+  const lg = ctx.createGain();
+  lg.gain.value = 0.25;
+  l.connect(lg).connect(trem.gain);
+  g.connect(trem).connect(out);
+  [[1, 1], [2, 0.25], [3.01, 0.06]].forEach(([h, a]) => {
+    const o = ctx.createOscillator();
+    o.frequency.value = freq * h;
+    const og = ctx.createGain();
+    og.gain.value = a;
+    o.connect(og).connect(g);
+    o.start(t);
+    o.stop(t + decay + 0.1);
+  });
+  l.start(t);
+  l.stop(t + decay + 0.1);
+}
+
 const BUILDERS = {
   piano: (ctx, out, total) => fog(ctx, out, total),
   "piano-nocturno"(ctx, out, total) {
@@ -211,10 +310,106 @@ const BUILDERS = {
       notes.forEach(([n, off]) => pluck(ctx, out, midi(n + 12), t + 1 + off, { gain: 0.05, decay: 5 }));
     }
   },
+  "piano-minimal"(ctx, out, total) {
+    // Notas sueltas de una escala pentatónica, con mucho silencio entre ellas.
+    const notes = [60, 62, 64, 67, 69, 72, 74, 76];
+    const r = rng(23);
+    for (let t = 0, i = 0; t < total; t += 12, i++) pad(ctx, out, midi([36, 41, 43, 38][i % 4]), t, 14, { type: "sine", gain: 0.05, cutoff: 400, attack: 4, release: 5 });
+    for (let t = 0.5; t < total - 2; t += 2.6 + r() * 2.2) pluck(ctx, out, midi(notes[Math.floor(r() * notes.length)]), t, { gain: 0.06 + r() * 0.02, decay: 6 });
+  },
+  "ambient-filosofico"(ctx, out, total) {
+    // Dm9 – Bbmaj7 – Fmaj7 – C6/9, capas lentas y campanas lejanas.
+    const prog = [[38, 50, 53, 57, 64], [34, 46, 50, 53, 57], [29, 41, 45, 48, 52], [36, 48, 52, 55, 62]];
+    const r = rng(8);
+    for (let t = 0, i = 0; t < total; t += 12, i++) {
+      const ch = prog[i % 4];
+      drone(ctx, out, midi(ch[0]), t, t + 14, { gain: 0.05, lfo: 0.07 });
+      ch.slice(1).forEach((n, k) => pad(ctx, out, midi(n), t + k * 0.6, 14, { type: "triangle", gain: 0.022, cutoff: 700 + k * 150, attack: 4, release: 5, detune: 7 }));
+      if (r() < 0.85) keys(ctx, out, midi(ch[2 + Math.floor(r() * 3)] + 24), t + 3 + r() * 5, { gain: 0.025, decay: 7 });
+    }
+  },
+  "cinematico-emotivo"(ctx, out, total) {
+    // Am – F – C – G: cuerdas que crecen y piano en arpegio.
+    const prog = [[45, 57, 60, 64], [41, 53, 57, 60], [36, 48, 52, 55], [43, 55, 59, 62]];
+    const r = rng(12);
+    for (let t = 0, i = 0; t < total; t += 8, i++) {
+      const ch = prog[i % 4];
+      ch.forEach((n, k) => pad(ctx, out, midi(n), t, 9, { type: "sawtooth", gain: k ? 0.018 : 0.03, cutoff: 1100 + (i % 4) * 150, attack: 2.5, release: 2.5, detune: 12 }));
+      const arp = [ch[1], ch[2], ch[3], ch[2] + 12, ch[3], ch[2]];
+      for (let k = 0; k < 12; k++) pluck(ctx, out, midi(arp[k % arp.length] + 12), t + k * (8 / 12) + r() * 0.02, { gain: 0.028, decay: 2.8, lite: true });
+    }
+  },
+  inspirador(ctx, out, total) {
+    // C – G – Am – F en corcheas (pulso luminoso) con bajo y cuerdas.
+    const prog = [[36, 60, 64, 67], [43, 59, 62, 67], [45, 60, 64, 69], [41, 60, 65, 69]];
+    for (let t = 0, i = 0; t < total; t += 3.2, i++) {
+      const ch = prog[i % 4];
+      pluck(ctx, out, midi(ch[0]), t, { gain: 0.08, decay: 3, lite: true });
+      pad(ctx, out, midi(ch[1] - 12), t, 3.6, { type: "sawtooth", gain: 0.02, cutoff: 1400, attack: 0.8, release: 1 });
+      for (let k = 0; k < 8; k++) pluck(ctx, out, midi(ch[1 + (k % 3)] + (k >= 4 ? 12 : 0)), t + k * 0.4, { gain: k % 2 ? 0.022 : 0.032, decay: 1.6, lite: true });
+    }
+  },
+  epico(ctx, out, total) {
+    // Dm – Bb – F – C a 75 pulsos: timbales, cuerdas graves y metales largos.
+    const prog = [[38, 50, 53, 57], [34, 46, 50, 53], [41, 53, 57, 60], [36, 48, 52, 55]];
+    for (let t = 0, i = 0; t < total; t += 3.2, i++) {
+      const ch = prog[i % 4];
+      drum(ctx, out, t, { gain: 0.45, freq: 55 });
+      drum(ctx, out, t + 1.6, { gain: 0.3, freq: 60 });
+      if (i % 2) drum(ctx, out, t + 2.8, { gain: 0.2, freq: 65 });
+      for (let k = 0; k < 8; k++) pluck(ctx, out, midi(ch[0] + (k % 2 ? 12 : 0)), t + k * 0.4, { gain: 0.035, decay: 0.8, lite: true }); // ostinato
+      ch.slice(1).forEach((n) => pad(ctx, out, midi(n), t, 3.5, { type: "sawtooth", gain: 0.022, cutoff: 1800, attack: 0.6, release: 0.8, detune: 14 }));
+    }
+  },
+  "chill-ambient"(ctx, out, total) {
+    // Fmaj7 – Em7 – Dm7 – Cmaj7 en teclado eléctrico, relajado.
+    const prog = [[41, 57, 60, 64, 65], [40, 55, 59, 62, 64], [38, 53, 57, 60, 62], [36, 52, 55, 59, 60]];
+    const r = rng(19);
+    for (let t = 0, i = 0; t < total; t += 6, i++) {
+      const ch = prog[i % 4];
+      keys(ctx, out, midi(ch[0]), t, { gain: 0.05, decay: 6 });
+      ch.slice(1).forEach((n, k) => keys(ctx, out, midi(n), t + 0.05 * k + r() * 0.03, { gain: 0.022, decay: 5 }));
+      if (r() < 0.7) keys(ctx, out, midi(ch[2 + Math.floor(r() * 3)] + 12), t + 3 + r(), { gain: 0.02, decay: 3 });
+    }
+  },
+  documental(ctx, out, total) {
+    // Ostinato de piano neutro (D – Bm – G – A) sobre un colchón suave.
+    const prog = [[38, 62, 66, 69], [35, 62, 66, 71], [43, 62, 67, 71], [45, 61, 64, 69]];
+    for (let t = 0, i = 0; t < total; t += 3.2, i++) {
+      const ch = prog[i % 4];
+      pad(ctx, out, midi(ch[0] + 12), t, 3.6, { type: "triangle", gain: 0.03, cutoff: 800, attack: 1, release: 1 });
+      pluck(ctx, out, midi(ch[0]), t, { gain: 0.06, decay: 3, lite: true });
+      [1, 2, 3, 2, 1, 2, 3, 2].forEach((k, j) => pluck(ctx, out, midi(ch[k]), t + j * 0.4, { gain: 0.026, decay: 1.4, lite: true }));
+    }
+  },
+  "ambient-oscuro"(ctx, out, total) {
+    // Graves profundos, un roce disonante y metales lejanos: misterio y tensión.
+    wind(ctx, out, total, 0.04);
+    const r = rng(29);
+    for (let t = 0, i = 0; t < total; t += 12, i++) {
+      const root = [26, 25, 26, 29][i % 4];
+      drone(ctx, out, midi(root), t, t + 14, { type: "sawtooth", gain: 0.03, lfo: 0.04 });
+      pad(ctx, out, midi(root + 24), t + 1, 12, { type: "triangle", gain: 0.02, cutoff: 500, attack: 5, release: 5 });
+      pad(ctx, out, midi(root + 25), t + 5, 7, { type: "triangle", gain: 0.012, cutoff: 600, attack: 4, release: 4 });
+      noiseHit(ctx, out, t + 3 + r() * 6, { gain: 0.05, freq: 3200, q: 12, decay: 3, seed: i });
+      drum(ctx, out, t + 0.1, { gain: 0.2, freq: 40 });
+    }
+  },
+  amanecer(ctx, out, total) {
+    // G – D – Em – C: arpegios que suben y pads que se abren poco a poco.
+    const prog = [[43, 55, 59, 62, 67], [38, 54, 57, 62, 66], [40, 55, 59, 64, 67], [36, 55, 60, 64, 67]];
+    for (let t = 0, i = 0; t < total; t += 8, i++) {
+      const ch = prog[i % 4];
+      ch.slice(1).forEach((n) => pad(ctx, out, midi(n), t, 9, { type: "sawtooth", gain: 0.015, cutoff: 700 + (i % 4) * 350, attack: 3, release: 2.5, detune: 10 }));
+      pluck(ctx, out, midi(ch[0]), t, { gain: 0.07, decay: 6, lite: true });
+      const up = [...ch.slice(1), ch[1] + 12, ch[2] + 12, ch[3] + 12];
+      up.forEach((n, k) => pluck(ctx, out, midi(n + 12), t + 0.6 + k * 0.5, { gain: 0.025 + k * 0.003, decay: 3.5, lite: true }));
+    }
+  },
 };
 
 /** Duración del bucle de cada estilo (múltiplo de su ciclo de acordes). */
-const LOOP = { piano: 96, "piano-nocturno": 96, "piano-lluvia": 96, "piano-vals": 96, "piano-melancolico": 96 };
+const LOOP = Object.fromEntries(Object.keys(BUILDERS).map((k) => [k, 96]));
 const TAIL = 8;
 
 /**

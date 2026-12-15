@@ -39,3 +39,4 @@ export const makeSection = (argument, outline, index, minutes) => call("/api/sec
 export const readPdf = (payload) => call("/api/pdf", payload);
 export const makeShort = (payload) => call("/api/short", payload);
 export const imageQueries = (title, scenes) => call("/api/image-queries", { title, scenes });
+export const directScript = (block, index, total, title) => call("/api/direct", { block, index, total, title });

@@ -69,6 +69,14 @@
           <button type="button" class="fmt" data-format="horizontal"><span class="fmt-icon h"></span><span><b>Video largo</b><span class="muted small">Horizontal 16:9 · YouTube</span></span></button>
           <button type="button" class="fmt" data-format="vertical"><span class="fmt-icon v"></span><span><b>Short / Reel / TikTok</b><span class="muted small">Vertical 9:16 · hasta 1 minuto</span></span></button>
         </div>
+        <label class="field">
+          <span>¿Cómo usar tu texto?</span>
+          <select id="in-script-mode">
+            <option value="write">✍️ Claude escribe el guion a partir de mi argumento (y respeta sus etiquetas)</option>
+            <option value="direct">🎬 Mi texto ya es el guion: Claude lo dirige sin cambiar mis palabras</option>
+          </select>
+          <small class="muted">Puedes pegar guiones hechos con otra IA con etiquetas como <code>[TÍTULO]</code>, <code>[VOZ INTENSA]</code>, <code>[VOZ SUAVE]</code>, <code>[PAUSA]</code>, <code>[ÉNFASIS]</code>, <code>[IMAGEN: …]</code>, <code>[MÚSICA: …]</code>: no se leen en voz alta; Claude las usa para dirigir la voz, las imágenes, la cámara y la música de cada escena.</small>
+        </label>
         <div class="grid3">
           <label class="field" id="field-short-len" hidden><span>Duración del short</span>
             <select id="in-short-len">
@@ -294,6 +302,32 @@
         <button class="btn tiny scene-del" type="button" title="Eliminar escena">✕</button>
       </div>
       <textarea class="scene-text" rows="2"></textarea>
+      <div class="scene-dir">
+        <input class="dir-title" maxlength="90" placeholder="Título en pantalla (no se narra)" title="Texto que aparece en pantalla al inicio de la escena; la voz no lo lee" />
+        <select class="dir-voice" title="Cómo se interpreta la voz en esta escena">
+          <option value="normal">🎙 Voz normal</option>
+          <option value="intensa">🔥 Voz intensa</option>
+          <option value="suave">🕊 Voz suave</option>
+          <option value="reflexiva">🤔 Voz reflexiva</option>
+          <option value="dramatica">🎭 Voz dramática</option>
+          <option value="inspiradora">✨ Voz inspiradora</option>
+        </select>
+        <select class="dir-music" title="Música de esta escena (con “🎬 Automática por escena” en el paso 4)"></select>
+        <select class="dir-camera" title="Movimiento de cámara sobre la imagen">
+          <option value="zoom lento">🎥 Zoom lento</option>
+          <option value="camara fija">🎥 Cámara fija</option>
+          <option value="paneo">🎥 Paneo</option>
+          <option value="travelling">🎥 Travelling</option>
+          <option value="movimiento suave">🎥 Movimiento suave</option>
+        </select>
+        <select class="dir-transition" title="Transición al entrar a esta escena">
+          <option value="fundido">↘ Fundido</option>
+          <option value="disolvencia">↘ Disolvencia</option>
+          <option value="corte">↘ Corte</option>
+          <option value="zoom">↘ Zoom</option>
+        </select>
+        <span class="dir-visual muted small"></span>
+      </div>
       <div class="scene-img">
         <img class="img-thumb" alt="" hidden />
         <div class="img-info">
