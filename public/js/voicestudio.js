@@ -398,7 +398,7 @@ export function splitVoice(buf) {
   }
   const sorted = [...rms].sort((a, b) => a - b);
   const loud = sorted[Math.floor(n * 0.9)] || 0;
-  const thr = Math.max(0.003, loud * 0.06);
+  const thr = Math.max(0.0025, loud * 0.035);
   const MIN_GAP = 15; // 150 ms de silencio = pausa
   const chunks = [];
   let start = -1, silent = 0;
@@ -413,11 +413,10 @@ export function splitVoice(buf) {
     }
   }
   if (start >= 0) chunks.push([start, n - silent]);
-  // Margen de 40 ms para no cortar consonantes.
-  const pad = 4;
+  // Margen: 50 ms antes y 150 ms después, para no cortar el inicio ni la última letra.
   return chunks.map(([a, b], i) => ({
-    start: Math.max(0, (a - pad) * hop),
-    end: Math.min(d.length, (b + pad) * hop),
+    start: Math.max(0, (a - 5) * hop),
+    end: Math.min(d.length, (b + 15) * hop),
     gapAfter: i < chunks.length - 1 ? (chunks[i + 1][0] - b) * 0.01 : 0,
   }));
 }
@@ -426,34 +425,39 @@ export function splitVoice(buf) {
 export function timeStretch(x, sr, tempo) {
   if (Math.abs(tempo - 1) < 0.01 || x.length < sr * 0.1) return x;
   const N = 2 * Math.round(sr * 0.02), Hs = N / 2, Ha = Hs * tempo, tol = Math.round(sr * 0.008);
+  // Se rellena con silencio al final: sin esto, las últimas ventanas (≈ 50 ms, la última letra)
+  // nunca se procesaban y la frase quedaba cortada.
+  const src = new Float32Array(x.length + 2 * (N + tol));
+  src.set(x, N + tol);
+  const wanted = Math.ceil(x.length / tempo);
   const win = new Float32Array(N);
   for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
-  const outLen = Math.ceil(x.length / tempo) + N;
+  const outLen = Math.ceil(src.length / tempo) + N;
   const y = new Float32Array(outLen), norm = new Float32Array(outLen);
   let prev = 0;
   for (let k = 0; ; k++) {
     const ideal = Math.round(k * Ha);
-    if (ideal + N + tol >= x.length) break;
+    if (ideal + N + tol >= src.length) break;
     let best = ideal;
     if (k > 0) {
       const target = prev + Hs;
       let bestC = -Infinity;
       for (let dlt = -tol; dlt <= tol; dlt += 2) {
         const p = ideal + dlt;
-        if (p < 0 || p + N > x.length || target + N > x.length) continue;
+        if (p < 0 || p + N > src.length || target + N > src.length) continue;
         let c = 0;
-        for (let i = 0; i < N; i += 8) c += x[target + i] * x[p + i];
+        for (let i = 0; i < N; i += 8) c += src[target + i] * src[p + i];
         if (c > bestC) { bestC = c; best = p; }
       }
     }
     const o = k * Hs;
-    for (let i = 0; i < N && o + i < outLen; i++) { y[o + i] += x[best + i] * win[i]; norm[o + i] += win[i]; }
+    for (let i = 0; i < N && o + i < outLen; i++) { y[o + i] += src[best + i] * win[i]; norm[o + i] += win[i]; }
     prev = best;
   }
-  let last = outLen;
-  while (last > 0 && norm[last - 1] < 1e-3) last--;
-  for (let i = 0; i < last; i++) if (norm[i] > 1e-3) y[i] /= norm[i];
-  return y.subarray(0, last);
+  for (let i = 0; i < outLen; i++) if (norm[i] > 1e-3) y[i] /= norm[i];
+  // Quita el relleno del inicio y conserva todo el final.
+  const lead = Math.round((N + tol) / tempo);
+  return y.subarray(Math.min(lead, outLen), Math.min(outLen, lead + wanted + Math.round(sr * 0.01)));
 }
 
 /**
@@ -471,7 +475,11 @@ export async function styleRaw(raw, settings, { pauses = 1, autoPauses = true, b
   let t = 0.3, sinceBreath = 9;
   chunks.forEach((c, i) => {
     const tempo = (settings.rate / shift) * (variable ? 1 + 0.04 * Math.sin(i * 2.3 + 0.7) : 1);
-    const data = timeStretch(d.subarray(c.start, c.end), sr, tempo);
+    const data = Float32Array.from(timeStretch(d.subarray(c.start, c.end), sr, tempo));
+    // Entrada y salida suaves (8 ms y 25 ms) para que no truenen los cortes.
+    const fi = Math.min(data.length, Math.round(sr * 0.008)), fo = Math.min(data.length, Math.round(sr * 0.025));
+    for (let q = 0; q < fi; q++) data[q] *= q / fi;
+    for (let q = 0; q < fo; q++) data[data.length - 1 - q] *= q / fo;
     const buf = new AudioBuffer({ numberOfChannels: 1, length: Math.max(1, data.length), sampleRate: sr });
     buf.copyToChannel(data, 0);
     timeline.push({ buf, at: t });

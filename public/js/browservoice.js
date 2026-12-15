@@ -96,7 +96,43 @@ export async function startCapture() {
     throw new Error("No se compartió el audio. Al elegir “Toda la pantalla”, activa el interruptor “Compartir también el audio del sistema” (abajo a la izquierda del cuadro).");
   }
   const stream = new MediaStream(audio);
-  const stop = () => display.getTracks().forEach((t) => t.stop());
+  // Medidor del audio compartido: sirve para no cortar la grabación antes de que la voz termine.
+  let meterCtx = null, analyser = null;
+  try {
+    meterCtx = new AudioContext();
+    analyser = meterCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    meterCtx.createMediaStreamSource(stream).connect(analyser);
+  } catch {}
+  const level = () => {
+    if (!analyser) return 0;
+    const d = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(d);
+    let s = 0;
+    for (const x of d) s += x * x;
+    return Math.sqrt(s / d.length);
+  };
+  /**
+   * Espera a que la voz termine de verdad: Google español avisa “terminé” antes de que el
+   * último sonido salga por las bocinas y llegue a la grabación (por eso se cortaba la última
+   * letra). Espera ≥ 0.7 s y luego hasta 0.45 s seguidos de silencio (máximo 3 s).
+   */
+  async function waitTail() {
+    const t0 = performance.now();
+    let quietSince = null;
+    while (performance.now() - t0 < 3000) {
+      await new Promise((r) => setTimeout(r, 40));
+      const now = performance.now();
+      if (level() > 0.002) quietSince = null;
+      else quietSince ??= now;
+      if (now - t0 >= 700 && quietSince !== null && now - quietSince >= 450) return;
+      if (!analyser && now - t0 >= 1000) return;
+    }
+  }
+  const stop = () => {
+    display.getTracks().forEach((t) => t.stop());
+    try { meterCtx?.close(); } catch {}
+  };
   /** Graba mientras la voz lee el texto. */
   async function record(text, voice, deep, opts = null) {
     const mr = new MediaRecorder(stream);
@@ -107,8 +143,9 @@ export async function startCapture() {
     await new Promise((r) => setTimeout(r, 150));
     try {
       await say(text, voice, deep, opts);
+      await waitTail();
     } finally {
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 120));
       mr.stop();
       await stopped;
     }
@@ -117,14 +154,18 @@ export async function startCapture() {
   return { record, stop, active: () => audio[0].readyState === "live" };
 }
 
-/** Recorta silencio al inicio y al final (el audio grabado trae márgenes). */
+/** Recorta silencio al inicio y al final (el audio grabado trae márgenes).
+ *  Mide por ventanas de 10 ms (no muestra por muestra) y deja margen amplio al final,
+ *  para no comerse las consonantes suaves con que terminan las palabras (s, f, j…). */
 export function trimSilence(buf, threshold = 0.004) {
-  const ch = buf.getChannelData(0);
-  let a = 0, b = ch.length - 1;
-  while (a < b && Math.abs(ch[a]) < threshold) a++;
-  while (b > a && Math.abs(ch[b]) < threshold) b--;
-  const pad = Math.floor(buf.sampleRate * 0.08);
-  return [Math.max(0, a - pad), Math.min(ch.length, b + pad)];
+  const ch = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.max(1, Math.round(sr * 0.01));
+  const n = Math.floor(ch.length / hop);
+  const rms = (f) => { let s = 0; for (let i = f * hop, e = i + hop; i < e; i++) s += ch[i] * ch[i]; return Math.sqrt(s / hop); };
+  const thr = threshold * 0.35; // ≈ el mismo umbral, medido en promedio
+  let a = 0, b = n - 1;
+  while (a < b && rms(a) < thr) a++;
+  while (b > a && rms(b) < thr) b--;
+  return [Math.max(0, (a - 6) * hop), Math.min(ch.length, (b + 1) * hop + Math.floor(sr * 0.18))];
 }
 
 /** Nivel medio de la grabación (para saber si de verdad se oyó algo). */
