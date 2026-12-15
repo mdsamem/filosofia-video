@@ -161,6 +161,9 @@
           <div class="row"><button id="btn-silent" class="btn" type="button">Completar las que faltan con solo texto</button></div>
         </div>
 
+        <label class="field" id="field-try-text"><span>Texto de prueba <span class="muted">(lo que dirá la voz al dar ▶ Probar; puedes usar <code>*énfasis*</code>)</span></span>
+          <textarea id="in-try-text" rows="2" maxlength="500" placeholder="Escribe aquí la frase de prueba. Si lo dejas vacío, se usa la primera frase de tu guion."></textarea>
+        </label>
         <div class="voice-controls" id="voice-controls">
           <label class="field tone"><span>Tono: <b id="deep-label">más grave</b></span><input id="in-deep" type="range" min="0.8" max="1" step="0.02" value="0.9" /></label>
           <button id="btn-try" class="btn" type="button">▶ Probar</button>

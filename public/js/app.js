@@ -982,7 +982,7 @@ $("btn-try-browser").addEventListener("click", async () => {
     stopAllSounds();
     $("btn-stop-sound").hidden = false;
     setStatus("voice-status", "Escuchando la voz del navegador… (Esc para detener)");
-    await say("Desde los griegos, la filosofía comienza con el asombro.", pickedBrowserVoice(), Number($("in-deep").value));
+    await say(tryText().replace(/\*/g, ""), pickedBrowserVoice(), Number($("in-deep").value));
     setStatus("voice-status", "Así suena. Si te gusta, da clic en “Grabar con esta voz”.");
   } catch (e) {
     alertStatus("voice-status", e.message);
@@ -1005,6 +1005,15 @@ async function trimmedWav(blob) {
   return { wav: encodeWav(out), duration: (b - a) / buf.sampleRate };
 }
 // ── Voces Estudio SAM (integrado en el paso 3) ─────────────────────
+/** Lo que dice ▶ Probar: el texto de prueba, o la primera frase del guion, o una frase de muestra. */
+function tryText() {
+  const own = $("in-try-text").value.trim();
+  if (own) return own;
+  const first = allScenes().map((x) => x.narration).find(Boolean)?.match(/^[\s\S]{15,260}?[.!?…](\s|$)/)?.[0]?.trim();
+  return first || SAMPLE_LINE;
+}
+try { $("in-try-text").value = localStorage.getItem("fv-try-text") ?? ""; } catch {}
+$("in-try-text").addEventListener("input", () => { try { localStorage.setItem("fv-try-text", $("in-try-text").value); } catch {} });
 const SAMPLE_LINE = "Desde los griegos, la filosofía comienza con el *asombro*. Y quizá pensar sea aprender a mirar de nuevo.";
 function studioOf(p) {
   // Proyectos anteriores sin ajustes: voz natural, como estaban.
@@ -1072,13 +1081,12 @@ async function tryStudioVoice() {
   if (!voice) return alertStatus("voice-status", "Elige una voz base del navegador.");
   if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz”.");
   stopAllSounds();
-  const first = allScenes().map((x) => x.narration).find(Boolean)?.match(/^[\s\S]{15,260}?[.!?…](\s|$)/)?.[0]?.trim();
   await withBusy(async () => {
     let cap;
     try {
       setStatus("voice-status", "Para probar el estilo: comparte “Toda la pantalla” con “Compartir también el audio del sistema”.");
       cap = await startCapture();
-      const { wav } = await recordStyled(cap, first || SAMPLE_LINE, voice, styleSettings(), (j, n) => setStatus("voice-status", `Probando el estilo… frase ${j} de ${n}`));
+      const { wav } = await recordStyled(cap, tryText(), voice, styleSettings(), (j, n) => setStatus("voice-status", `Probando el estilo… frase ${j} de ${n}`));
       cap.stop(); cap = null;
       playClip(wav, null);
       setStatus("voice-status", `Así suena “${presetById(studio().style).name}”. Si te gusta, da clic en “⏺ Grabar voz”.`);
@@ -1334,6 +1342,7 @@ function applyMethod() {
   });
   document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.dataset.panel !== m));
   $("voice-controls").hidden = m === "manual";
+  $("field-try-text").hidden = m === "manual";
   updateGenerateLabel();
 }
 function updateGenerateLabel() {
