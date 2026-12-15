@@ -200,3 +200,20 @@ label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer
 .stop-job { position: fixed; right: 20px; bottom: 20px; z-index: 20; background: var(--risk); color: #1a0f0f; border-color: var(--risk); font-weight: 800; padding: 12px 20px; font-size: 15px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .stop-job:hover { filter: brightness(1.08); }
 .btn.danger, .btn.primary.danger { background: var(--risk); border-color: var(--risk); color: #1a0f0f; font-weight: 800; }
+
+/* SAM VOICE STUDIO */
+.studio { max-width: 980px; margin: 22px auto; padding: 0 16px 60px; }
+.studio-card { border-color: rgba(195, 177, 255, 0.35); background: linear-gradient(180deg, rgba(195, 177, 255, 0.07), transparent 140px), var(--panel); }
+.studio-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.studio-title { font-family: "Playfair Display", serif; letter-spacing: 0.08em; margin: 0 0 4px; font-size: 26px; }
+.studio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; }
+.studio-grid small { font-size: 12px; }
+.studio-checks { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 4px 0 12px; }
+.studio-actions { flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.studio-result { margin-top: 14px; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.studio-result audio { width: 100%; }
+.studio-btn { border-color: rgba(195, 177, 255, 0.5); }
+.row.between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+@media (max-width: 700px) { .studio-grid { grid-template-columns: 1fr; } .studio-head { flex-direction: column; } }
+a.btn { display: inline-block; text-decoration: none; }
+a.btn.disabled { opacity: 0.5; pointer-events: none; }

@@ -9,6 +9,8 @@ import { exportMp4, supportsExport } from "./export.js";
 import { drawFrame } from "./render.js";
 import { deleteAsset, deleteProject, getAsset, getProject, listProjects, saveProject, setAsset } from "./store.js";
 import { buildTimeline, fmtTime } from "./timeline.js";
+import { cleanTake, renderNarration, speechOpts, VOICE_PRESETS, voiceSettings } from "./voicestudio.js";
+import { initStudio } from "./studio-ui.js";
 
 const $ = (id) => document.getElementById(id);
 // Ritmo de lectura de las voces del navegador (para estimar la duración) y de lectura en pantalla (solo texto).
@@ -66,6 +68,7 @@ async function boot() {
   $("view-login").hidden = true;
   $("view-app").hidden = false;
   $("btn-logout").hidden = false;
+  $("btn-studio").hidden = false;
   const warn = [];
   if (!config.script) warn.push("Falta ANTHROPIC_API_KEY en Netlify: no se puede generar el guion.");
   const support = await supportsExport();
@@ -81,6 +84,8 @@ async function boot() {
 
 function showLogin(error) {
   $("view-app").hidden = true;
+  $("view-studio").hidden = true;
+  $("btn-studio").hidden = true;
   $("view-login").hidden = false;
   $("btn-logout").hidden = true;
   $("login-error").hidden = !error;
@@ -169,6 +174,7 @@ async function openProject(id) {
   $("download").innerHTML = "";
   renderScript();
   applyMethod();
+  applySamStyle();
   await refreshList();
 }
 
@@ -970,6 +976,10 @@ $("in-browser-voice").addEventListener("change", () => {
   persist();
 });
 $("btn-try-browser").addEventListener("click", async () => {
+  if (samStyle()) {
+    // Con estilo SAM, la prueba se escucha procesada en el Voice Studio.
+    return alertStatus("voice-status", "Para escuchar el estilo SAM antes de grabar, abre 🎙 Voice Studio (arriba) y usa “▶ Probar estilo”. Aquí “⏺ Grabar voz” ya lo aplica a cada escena.");
+  }
   try {
     stopAllSounds();
     $("btn-stop-sound").hidden = false;
@@ -996,6 +1006,25 @@ async function trimmedWav(blob) {
   out.copyToChannel(buf.getChannelData(0).subarray(a, b), 0);
   return { wav: encodeWav(out), duration: (b - a) / buf.sampleRate };
 }
+/** Igual que trimmedWav, pero con el estilo SAM (tono, ecualización, sala). */
+async function styledWav(blob, style) {
+  const take = await cleanTake(blob, SILENT_MSG);
+  const out = await renderNarration([{ type: "speech", take, gain: 1 }], style);
+  return { wav: encodeWav(out), duration: out.duration };
+}
+// Estilo SAM para las escenas (paso 3).
+$("in-sam-style").insertAdjacentHTML("beforeend", VOICE_PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join(""));
+function applySamStyle() {
+  $("in-sam-style").value = VOICE_PRESETS.some((p) => p.id === project?.samStyle) ? project.samStyle : "";
+  document.querySelector(".field.tone").hidden = !!samStyle();
+}
+$("in-sam-style").addEventListener("change", () => {
+  if (!project) return;
+  project.samStyle = samStyle();
+  document.querySelector(".field.tone").hidden = !!samStyle();
+  persist();
+  updateGenerateLabel();
+});
 $("btn-browser-voice").addEventListener("click", async () => {
   if (busy || !project) return;
   const voice = pickedBrowserVoice();
@@ -1004,6 +1033,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
   const pending = pendingFor("edge");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const deep = Number($("in-deep").value);
+  const style = samStyle() ? voiceSettings(samStyle(), "neutral", 1) : null;
   await withBusy(async () => {
     let cap, done = 0, msg = null, failed = false;
     // Durante la grabación el botón principal se vuelve "■ Detener grabación".
@@ -1019,9 +1049,9 @@ $("btn-browser-voice").addEventListener("click", async () => {
         // Si pulsas “Dejar de compartir” en la barra de Chrome, se detiene como con ■.
         if (!cap.active()) throw new Error("Detenido. Dejaste de compartir la pantalla.");
         setStatus("voice-status", `Grabando voz natural… escena ${done + 1} de ${pending.length} (no hagas otros sonidos)`);
-        const rec = await cap.record(sc.narration, voice, deep);
+        const rec = await cap.record(sc.narration, voice, deep, style ? speechOpts(style) : null);
         checkStop();
-        const { wav, duration } = await trimmedWav(rec);
+        const { wav, duration } = style ? await styledWav(rec, style) : await trimmedWav(rec);
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
@@ -1147,7 +1177,8 @@ $("btn-auto").addEventListener("click", async () => {
 // Solo dos formas de voz: la del navegador (grabada) y la tuya (🎙 / 📁 por escena).
 const methodVoice = (m) => (m === "edge" ? $("in-browser-voice").value : "");
 /** Identifica voz + tono: si cambias cualquiera, esas escenas se vuelven a generar. */
-const voiceKey = (m) => `${m}:${methodVoice(m)}:${Number($("in-deep").value).toFixed(2)}`;
+const samStyle = () => $("in-sam-style").value;
+const voiceKey = (m) => `${m}:${methodVoice(m)}:${samStyle() ? `sam-${samStyle()}` : Number($("in-deep").value).toFixed(2)}`;
 /** Escenas que necesitan voz con el método elegido: sin audio, solo texto o hechas con otra voz/tono.
  *  Tu grabación (🎙) y tus audios subidos (📁) siempre se respetan. */
 function pendingFor(m) {
@@ -1403,4 +1434,9 @@ async function withBusy(fn) {
 }
 window.addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });
 
+initStudio({
+  getProjectText: () => (project ? allScenes().map((s) => (s.narration ?? "").trim()).filter(Boolean).join("\n\n") : ""),
+  show: () => { stopAllSounds(); $("view-app").hidden = true; $("view-studio").hidden = false; $("btn-studio").hidden = true; $("btn-new").hidden = true; window.scrollTo(0, 0); },
+  hide: () => { $("view-studio").hidden = true; $("view-app").hidden = false; $("btn-studio").hidden = false; $("btn-new").hidden = false; },
+});
 boot();

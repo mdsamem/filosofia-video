@@ -13,6 +13,7 @@
   <header class="topbar">
     <div class="brand"><span class="logo">φ</span> Filosofía en Video</div>
     <div class="top-actions">
+      <button id="btn-studio" class="btn studio-btn" type="button" hidden title="SAM Voice Studio: narraciones con estilo">🎙<span class="hide-sm"> Voice Studio</span></button>
       <button id="btn-new" class="btn ghost" type="button">+ Nuevo<span class="hide-sm"> video</span></button>
       <button id="btn-stop-sound" class="btn stop-sound" type="button" hidden title="Detener todo el sonido (Esc)">■ Detener sonido</button>
           <button id="btn-logout" class="btn ghost" type="button" hidden>Salir</button>
@@ -29,6 +30,66 @@
         <button class="btn primary" type="submit">Entrar</button>
         <p id="login-error" class="error" hidden></p>
       </form>
+    </div>
+  </section>
+
+
+  <!-- SAM VOICE STUDIO -->
+  <section id="view-studio" class="studio" hidden>
+    <div class="card studio-card">
+      <div class="studio-head">
+        <div>
+          <h1 class="studio-title">SAM VOICE STUDIO</h1>
+          <p class="muted small">Narraciones con estilo, listas para YouTube. Son <b>voces originales</b>: parten de una voz del navegador (Google español) y se transforman con tono, ecualización, compresión, sala, pausas, énfasis y respiraciones. No imitan a ninguna persona real.</p>
+        </div>
+        <button id="vs-back" class="btn ghost" type="button">← Volver a mis videos</button>
+      </div>
+
+      <label class="field">
+        <span>Pega tu guion <span class="muted">(línea en blanco = nuevo párrafo · <code>*palabra*</code> = énfasis · <code>[pausa 2]</code> = silencio de 2 s)</span></span>
+        <textarea id="vs-text" rows="9" maxlength="20000" placeholder="Desde los griegos, la filosofía comienza con el asombro…"></textarea>
+        <span class="row between"><span id="vs-count" class="muted small"></span><button id="vs-from-project" class="btn tiny" type="button">⇩ Usar el guion del video abierto</button></span>
+      </label>
+
+      <div class="studio-grid">
+        <label class="field"><span>Voz</span><select id="vs-voice"></select><small id="vs-voice-desc" class="muted"></small></label>
+        <label class="field"><span>Emoción</span><select id="vs-emotion"></select></label>
+        <label class="field"><span>Velocidad: <b id="vs-speed-label">normal</b></span><input id="vs-speed" type="range" min="0.75" max="1.25" step="0.05" value="1" /></label>
+        <label class="field"><span>Pausas: <b id="vs-pauses-label">normales</b></span><input id="vs-pauses" type="range" min="0.5" max="2" step="0.1" value="1" /></label>
+        <label class="field"><span>Música de fondo</span><select id="vs-music"></select></label>
+        <label class="field"><span>Volumen de la música: <b id="vs-vol-label">15 %</b></span><input id="vs-music-vol" type="range" min="0.05" max="0.35" step="0.01" value="0.15" /></label>
+      </div>
+
+      <div class="studio-checks">
+        <label class="check"><input id="vs-auto-pauses" type="checkbox" checked /> Pausas automáticas</label>
+        <label class="check"><input id="vs-emphasis" type="checkbox" checked /> Énfasis</label>
+        <label class="check"><input id="vs-breaths" type="checkbox" checked /> Respiraciones</label>
+        <label class="check"><input id="vs-variable" type="checkbox" checked /> Velocidad variable</label>
+      </div>
+
+      <details class="advanced">
+        <summary>Voz base del navegador</summary>
+        <label class="field"><span>Voz base (la que se transforma)</span><select id="vs-base"><option value="">Cargando voces…</option></select></label>
+        <p class="muted small">Solo en <b>Windows/Chromebook</b> con Chrome o Edge: al generar, elige <b>“Toda la pantalla”</b>, activa <b>“Compartir también el audio del sistema”</b> y deja el volumen encendido. La narración se oye mientras se graba.</p>
+      </details>
+
+      <div class="row studio-actions">
+        <button id="vs-try" class="btn" type="button">▶ Probar estilo</button>
+        <button id="vs-generate" class="btn primary big" type="button">GENERAR NARRACIÓN</button>
+        <label class="btn" title="Funciona en cualquier computadora, también Mac">🎙 Dar estilo a una grabación mía<input id="vs-file" type="file" accept="audio/*" hidden /></label>
+      </div>
+      <div class="progress"><div id="vs-bar"></div></div>
+      <p id="vs-status" class="muted small"></p>
+
+      <div id="vs-result" class="studio-result" hidden>
+        <audio id="vs-audio" controls preload="metadata"></audio>
+        <div class="row">
+          <button id="vs-play" class="btn" type="button">▶ Escuchar</button>
+          <button id="vs-mp3" class="btn primary" type="button">↓ Descargar MP3</button>
+          <a id="vs-wav" class="btn" href="#" download="narracion.wav">↓ Descargar WAV</a>
+          <span id="vs-info" class="muted small"></span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -132,6 +193,7 @@
           <p class="muted small"><b>Voces del navegador, gratis</b> (en Chrome: <b>Google español</b>; en Edge también Jorge, Dalia…). Se graban mientras leen cada escena. Solo en <b>Windows</b>: al pedir compartir, elige <b>“Toda la pantalla”</b>, activa <b>“Compartir también el audio del sistema”</b> y deja el <b>volumen encendido</b>. Tarda lo que dura la narración y puedes detenerla cuando quieras con <b>■ Detener grabación</b>.</p>
           <label class="field"><span>Voz del navegador</span><select id="in-browser-voice"><option value="">Cargando voces…</option></select></label>
           <p id="browser-voice-hint" class="muted small"></p>
+          <label class="field"><span>Estilo SAM <span class="muted">(se aplica a cada escena grabada)</span></span><select id="in-sam-style"><option value="">Natural (sin procesar)</option></select></label>
         </div>
         <div class="tab-panel" data-panel="manual" hidden>
           <ul class="voice-help muted small">

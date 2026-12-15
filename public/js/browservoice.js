@@ -47,11 +47,12 @@ function sentences(text) {
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
-/** Lee el texto en voz alta y espera a que termine. */
-export function say(text, voice, deep = 0.9) {
+/** Lee el texto en voz alta y espera a que termine.
+ *  `opts` ({rate, pitch}) reemplaza el tono del deslizador (lo usa SAM Voice Studio). */
+export function say(text, voice, deep = 0.9, opts = null) {
   speechSynthesis.cancel();
   const chunks = sentences(text);
-  const { rate, pitch } = params(deep);
+  const { rate, pitch } = opts?.rate ? { rate: opts.rate, pitch: opts.pitch ?? 1 } : params(deep);
   return new Promise((resolve, reject) => {
     if (!chunks.length) return resolve();
     chunks.forEach((c, i) => {
@@ -97,7 +98,7 @@ export async function startCapture() {
   const stream = new MediaStream(audio);
   const stop = () => display.getTracks().forEach((t) => t.stop());
   /** Graba mientras la voz lee el texto. */
-  async function record(text, voice, deep) {
+  async function record(text, voice, deep, opts = null) {
     const mr = new MediaRecorder(stream);
     const chunks = [];
     mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
@@ -105,7 +106,7 @@ export async function startCapture() {
     mr.start();
     await new Promise((r) => setTimeout(r, 150));
     try {
-      await say(text, voice, deep);
+      await say(text, voice, deep, opts);
     } finally {
       await new Promise((r) => setTimeout(r, 350));
       mr.stop();

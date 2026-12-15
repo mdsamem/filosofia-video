@@ -43,6 +43,16 @@ En el paso 1, **📄 Subir PDF** acepta uno o varios PDF (apuntes, hojas de clas
 
 Cuando hay voz generada con IA, el video lleva la marca "Voz IA" y el cierre lo indica.
 
+## SAM Voice Studio
+
+Botón **🎙 Voice Studio** (arriba). Pegas un guion (hasta 20 000 caracteres), eliges voz (Documental, Filosófica profunda, Profunda, Cálida, Juvenil, Documental cinematográfico, Reflexiva), emoción, velocidad, pausas y música de piano, y das **GENERAR NARRACIÓN**. Resultado: ▶ Escuchar, ↓ MP3 (192 kbps) y ↓ WAV.
+
+- Son estilos **originales**: parten de una voz del navegador (Google español) y se transforman con tono, ecualización, compresión, sala, pausas automáticas, énfasis (`*palabra*`), pausas manuales (`[pausa 2]`), respiraciones y velocidad variable. No imitan a ninguna persona real.
+- Graba como la voz del navegador: Windows/Chromebook, “Toda la pantalla” + “Compartir también el audio del sistema”. **■ Detener** conserva lo ya grabado.
+- “🎙 Dar estilo a una grabación mía” aplica el estilo a un audio tuyo (funciona también en Mac).
+- El codificador MP3 (lamejs) se descarga de jsDelivr la primera vez que pides un MP3.
+- En el paso 3, **Estilo SAM** aplica el mismo estilo a cada escena del video.
+
 ## Pruebas
 
 ```bash
