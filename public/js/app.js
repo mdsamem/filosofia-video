@@ -952,7 +952,13 @@ function sceneEl(sc, n, si, ci) {
   const refresh = () => {
     audioInfo.textContent = sc.audio ? `${KIND_LABEL[kindOf(sc)]} · ${sc.duration.toFixed(1)} s` : "sin audio";
     play.hidden = !sc.audio || kindOf(sc) === "silent";
-    redo.hidden = true;
+    // ↻ Regenerar solo esta escena con la voz y los cambios actuales.
+    redo.hidden = !sc.audio || isMine(kindOf(sc)) || currentMethod() === "manual";
+    redo.title = "Regenerar la voz de esta escena con los cambios";
+    // Tu grabación con un texto que ya cambiaste: se avisa para que la repitas.
+    const changed = isMine(kindOf(sc)) && sc.recordedText != null && sc.recordedText !== sc.narration;
+    node.classList.toggle("text-changed", changed);
+    if (changed) audioInfo.textContent += " · ✎ texto cambiado: vuelve a grabar (🎙)";
     node.classList.toggle("stale", !sc.audio && allScenes().some((x) => x.audio));
   };
   refresh();
@@ -963,11 +969,18 @@ function sceneEl(sc, n, si, ci) {
   text.addEventListener("input", () => {
     sc.narration = text.value;
     // La voz IA se vuelve a generar; la de "solo texto" se ajusta al nuevo largo; tu grabación o audio se conservan.
-    if (SYNTH.has(kindOf(sc))) { sc.audio = null; sc.duration = 0; refresh(); }
-    else if (kindOf(sc) === "silent") { setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration)); refresh(); }
+    if (SYNTH.has(kindOf(sc))) { sc.audio = null; sc.duration = 0; updateGenerateLabel(); }
+    else if (kindOf(sc) === "silent") setAudio(sc, silentWav(readingSeconds(sc.narration)), "silent", readingSeconds(sc.narration));
+    refresh();
     invalidatePreview();
     updateMeta();
     persist();
+  });
+  redo.addEventListener("click", async () => {
+    if (busy) return;
+    stopAllSounds();
+    await recordVoice([sc]);
+    refresh();
   });
   play.addEventListener("click", () => {
     if (play.textContent === "■") return stopOtherSounds();
@@ -1089,6 +1102,7 @@ async function useAudio(sc, blob, kind) {
   }
   setAudio(sc, out.wav, kind, out.duration);
   sc.styleKey = fullKey(sc);
+  sc.recordedText = kind === "mic" ? sc.narration : null;
   persist();
   const st = studio().mineStyle;
   setStatus("voice-status", `${kind === "mic" ? "Grabación guardada" : "Audio guardado"}${st ? ` con “${presetById(st).name.replace(/^🎙️\s*/, "")}”` : ""}.`);
@@ -1430,14 +1444,17 @@ $("btn-narr-mp3").addEventListener("click", () => {
     } catch (e) { alertStatus("voice-status", e.name === "AbortError" ? "Detenido." : e.message); }
   });
 });
-$("btn-browser-voice").addEventListener("click", async () => {
-  if (busy || !project) return;
+$("btn-browser-voice").addEventListener("click", () => recordVoice(pendingFor("edge")));
+/** Graba con la voz del navegador las escenas indicadas (pendientes, una sola o todas para regenerar). */
+async function recordVoice(pending) {
+  if (!project) return;
+  if (busy) return alertStatus("voice-status", "Espera a que termine lo que se está haciendo (o usa ■ Detener) y vuelve a intentar.");
   const voice = pickedBrowserVoice();
   if (!voice) return alertStatus("voice-status", "Elige una voz del navegador.");
   if (!systemAudioPossible()) return alertStatus("voice-status", "En Mac o Linux el navegador no puede grabar el audio del sistema. Usa la pestaña “🎙 Mi voz” para grabar tu voz o subir audios.");
-  const pending = pendingFor("edge");
   if (!pending.length) return setStatus("voice-status", "Todas las escenas ya tienen tu voz o un audio subido.");
   const style = styleSettings();
+  let allDone = false;
   await withBusy(async () => {
     let cap, done = 0, msg = null, failed = false;
     // Durante la grabación el botón principal se vuelve "■ Detener grabación".
@@ -1456,6 +1473,7 @@ $("btn-browser-voice").addEventListener("click", async () => {
         const { wav, duration } = await styledFromRaw(raw, "browser", sc);
         sc.raw = encodeWav(raw);
         sc.styleKey = fullKey(sc);
+        sc.recordedText = sc.narration;
         setAudio(sc, wav, "browser", duration, voiceKey("edge"));
         done++;
         $("voice-bar").style.width = `${(done / pending.length) * 100}%`;
@@ -1474,12 +1492,16 @@ $("btn-browser-voice").addEventListener("click", async () => {
     }
     // El mensaje va después de redibujar, para que no lo tape el contador de escenas.
     (failed ? alertStatus : setStatus)("voice-status", msg);
-    if (done === pending.length) {
-      await preparePreview();
-      $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    allDone = done === pending.length && pending.length > 1;
   });
-});
+  // La vista previa se prepara fuera del “ocupado”: así puedes seguir regenerando o editando.
+  if (allDone) {
+    $("card-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+    preparePreview();
+  }
+}
+/** Escenas que se pueden regenerar con la voz del navegador (no toca tus grabaciones ni audios subidos). */
+const regenerable = () => allScenes().filter((s) => !isMine(kindOf(s)));
 
 async function fillSilent() {
   if (busy || !project) return;
@@ -1740,7 +1762,8 @@ function updateGenerateLabel() {
   const n = pendingFor(m).length;
   if (recordingVoice) return;
   const verb = "⏺ Grabar voz";
-  $("btn-generate").textContent = !n ? "✓ Voz lista" : n === sc.length ? `${verb} (${n} escenas)` : `${verb} (${n} de ${sc.length} escenas)`;
+  if ($("btn-generate").dataset.armed) return;
+  $("btn-generate").textContent = !n ? "↻ Regenerar toda la voz" : n === sc.length ? `${verb} (${n} escenas)` : `${verb} (${n} de ${sc.length} escenas)`;
   $("btn-generate").classList.toggle("primary", n > 0);
 }
 document.querySelectorAll(".tab").forEach((t) =>
@@ -1761,7 +1784,11 @@ $("btn-try").addEventListener("click", () => {
 $("btn-generate").addEventListener("click", () => {
   // Mientras graba, el mismo botón detiene la grabación (lo ya grabado se conserva).
   if (recordingVoice) return $("btn-stop-job").click();
-  if (!pendingFor("edge").length) return setStatus("voice-status", "Todas las escenas ya tienen esta voz. Cambia la voz o el tono para volver a grabar.");
+  if (!pendingFor("edge").length) {
+    // Todo tiene voz: regenerar todas con los cambios (pide confirmar con un segundo clic).
+    if (!confirmInline($("btn-generate"))) return setStatus("voice-status", "Vuelve a dar clic para regenerar la voz de todas las escenas con los cambios. (Tus grabaciones y audios subidos no se tocan; para una sola escena usa su botón ↻.)");
+    return recordVoice(regenerable());
+  }
   $("btn-browser-voice").click();
 });
 

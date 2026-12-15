@@ -239,3 +239,6 @@ a.btn.disabled { opacity: 0.5; pointer-events: none; }
 .paste-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 10px; }
 .paste-mode { display: flex; align-items: center; gap: 6px; }
 .paste-mode select { font-size: 12px; padding: 4px 6px; width: auto; height: auto; }
+
+.scene.text-changed { border-color: rgba(243, 201, 105, 0.6); }
+.scene.text-changed .scene-audio { color: #f3c969; }
